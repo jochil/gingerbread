@@ -67,5 +67,5 @@ the puzzle's example.
   blocks of its section: each `code` span in the first column must appear in one of them, each in
   the second column in their generated Python. Write `\|` for a `|` inside a cell.
 * Every `uv run gb …` command must be accepted by the CLI.
-* Features that are not built yet go in ` ```text ` blocks, which are not checked. When a feature
-  lands, switch its examples to ` ```gingerbread `.
+* ` ```text ` blocks are not checked. Use them only for things that are not programs (shell output,
+  sketches); every Gingerbread example belongs in a ` ```gingerbread ` block so it is tested.

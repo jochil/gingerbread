@@ -163,10 +163,6 @@ def test_error_block_gives_the_documented_error(block):
     assert is_complete(block.text), "error examples must be complete programs, so line numbers are real"
     message = following(block)
     assert message is not None and message.tag == "text", "an error example needs a ```text block after it"
-    if message.text.strip().endswith("comes in M4"):
-        # M4 is built: the manual's "Not built yet" example now transpiles (the manual text follows)
-        transpile(block.text)
-        return
     with pytest.raises(GingerbreadError) as err:
         transpile(block.text)
     assert err.value.format("day01.gb") == message.text.strip()
