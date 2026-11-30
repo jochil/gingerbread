@@ -553,7 +553,7 @@ The `packages` line is needed because the project is called `aoc` but the packag
 | `gb run [YEAR DAY] [--example N] [--pypy] [--trace]` | build (skipped with a warning if `dayNN.py` was edited by hand), then run `dayNN.py` with `input` or `input_exampleN` |
 | `gb check [YEAR DAY]` | parse and check only; prints errors |
 | `gb show [YEAR DAY]` | print the generated Python without writing it |
-| `gb watch [YEAR DAY] [--example N]` | rebuild and rerun on every save of the `.gb` file (M2) |
+| `gb watch [YEAR DAY] [--example N] [--pypy]` | rebuild and rerun on every save of the `.gb` file (M2) |
 | `gb new YEAR DAY` | like `main.py` (folder, input, examples via aocd) but copies `template.gb` and builds (M2) |
 
 * Running: `gb run` executes `python dayNN.py <inputfile>` with the project interpreter, cwd = the day folder.
@@ -905,5 +905,6 @@ Things to notice: the helpers sit above the main block; every search variable is
 | Recipe call arity | A call takes exactly as many arguments as the recipe header has parameters (from parser pass 1). That is what makes `If safe of levels and done:` parse as `safe(levels) and done`. |
 | Recipe emission details | `# [Ln] <header>` goes above `@functools.cache`, then the nested `def`. Recipes that nothing calls are checked but not emitted. `Report.` becomes `return None`. `freeze(...)` wraps every argument of a remembering recipe unless it is statically hashable (int, str or bool literals and arithmetic on them, sizes, counts, names bound only to such values, already-frozen parameters). When in doubt, it wraps, because freezing an int costs nothing. |
 | Known pitfall: the last call argument | By the grammar, the last argument is parsed at the plus/minus level and the arity is fixed, so `f of a and b plus f of c and d` is `f(a, b + f(c, d))`. This is not changed; the manual warns about it and suggests one `Let` per call. |
+| `--pypy` never installs PyPy | Before running, `gb` checks with `uv python find --no-project pypy@3.11`. If that fails, it stops with "install it with: uv python install pypy@3.11". Without the check, `uv run --python pypy@3.11` would download PyPy silently on first use. |
 
 **Later:** syntax highlighting and an LSP for `.gb`; a REPL (`gb play`); a native backend (bytecode VM or Cranelift) reusing `ast.py` and `checker.py`, if PyPy ever gets too slow.
