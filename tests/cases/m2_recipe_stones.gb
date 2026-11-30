@@ -1,0 +1,24 @@
+This is the tale of day 11, 2024.
+The elves unwrapped the gifts as numbers called stones.
+
+Part one:
+    Santa receives a star for the sum of count stones from s and 25 for each s in stones.
+
+Part two:
+    Santa receives a star for the sum of count stones from s and 75 for each s in stones.
+
+To count stones from stone and blinks, remembering:
+    If blinks is 0:
+        Report 1.
+    If stone is 0:
+        Report count stones from 1 and blinks minus 1.
+    Let digits be the text of stone.
+    If the size of digits modulo 2 is 0:
+        Let half be the size of digits divided by 2.
+        Let head be the number in items 0 to half minus 1 of digits.
+        Let tail be the number in items half to the size of digits minus 1 of digits.
+        Note: the last argument would swallow a following "plus", so each call gets its own name.
+        Let first-half be count stones from head and blinks minus 1.
+        Let second-half be count stones from tail and blinks minus 1.
+        Report first-half plus second-half.
+    Report count stones from stone times 2024 and blinks minus 1.

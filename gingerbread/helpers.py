@@ -92,6 +92,20 @@ REGISTRY: dict[str, Helper] = {
         "            merged.append((lo, hi))\n"
         "    return merged"
     ),
+    # recipes (M2): the arguments of a `remembering` recipe must be hashable for functools.cache
+    "freeze": Helper(
+        "def freeze(x):\n"
+        '    """x as a hashable value: lists and chimneys become tuples (a grid a tuple of tuples),\n'
+        '    sets become frozensets and dicts frozensets of their (key, value) items."""\n'
+        "    if isinstance(x, dict):\n"
+        "        return frozenset((freeze(k), freeze(v)) for k, v in x.items())\n"
+        "    if isinstance(x, (set, frozenset)):\n"
+        "        return frozenset(freeze(v) for v in x)\n"
+        "    if isinstance(x, (list, tuple, deque)):\n"
+        "        return tuple(freeze(v) for v in x)\n"
+        "    return x",
+        imports=["from collections import deque"],
+    ),
     # input and output (M1)
     "split_blocks": Helper(
         "def split_blocks(lines):\n"

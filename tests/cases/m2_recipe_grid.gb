@@ -1,0 +1,22 @@
+This is the tale of day 1, 2015.
+The elves unwrapped the gifts as a floorplan called garden.
+
+To count ways with grid as a floorplan and place, remembering:
+    Note: paths that only go right or down from place to the bottom-right corner, around "#".
+    Unpack place into row and col.
+    If row is at least the height of grid or col is at least the width of grid:
+        Report 0.
+    If grid shows "#" at place:
+        Report 0.
+    If place is the bottom-right of grid:
+        Report 1.
+    Let downward be count ways with grid and (row plus 1, col).
+    Let across be count ways with grid and (row, col plus 1).
+    Report downward plus across.
+
+Part one:
+    Santa receives a star for count ways with garden and the top-left of garden.
+
+Part two:
+    Garden at (0, 1) is now "#".
+    Santa receives a star for count ways with garden and the top-left of garden.

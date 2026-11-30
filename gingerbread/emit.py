@@ -153,7 +153,7 @@ def _pystr(value: str) -> str:
 
 MILESTONE = {
     **dict.fromkeys(
-        "Report ExprStmt ReadAs ForEachMatch Recipe Matches EveryMatch Call".split(),
+        "ReadAs ForEachMatch Matches EveryMatch".split(),
         "M2",
     ),
     **dict.fromkeys(
@@ -180,6 +180,18 @@ KEYED = (Kind.LEDGER, Kind.TALLY)  # iterate with .items() for two names
 DIRECTION_HELPERS = {d: d.upper().replace("-", "_") for d in ast.DIRECTIONS}
 FOUR_DIRECTIONS = ["NORTH", "EAST", "SOUTH", "WEST"]
 EIGHT_DIRECTIONS = ["NORTH", "NORTH_EAST", "EAST", "SOUTH_EAST", "SOUTH", "SOUTH_WEST", "WEST", "NORTH_WEST"]
+
+#: BinOp results that are always a bool, and the ops that give a hashable result for hashable operands
+BOOL_BINOPS = frozenset({"eq", "ne", "lt", "gt", "le", "ge", "in", "not_in", "within"})
+ARITHMETIC = frozenset({"add", "sub", "mul", "floordiv", "truediv", "mod", "pow", "and", "or"})
+
+#: string fields that may bind a name; `_hashable_names` treats any match as an unhashable binding
+#: (conservative: generator variables count too).
+BINDING_FIELDS = ("name", "names", "first", "second", "index_name", "priority_name")
+#: nodes whose `name` field only reads a name
+NOT_BINDING = (
+    ast.Param, ast.Name, ast.PathOf, ast.Direction, ast.Show, ast.RepeatUntilStable, ast.RepeatSkippingCycles
+)  # fmt: skip
 
 NUMBERS_RE = 'r"-?\\d+"'
 
@@ -232,13 +244,12 @@ class _Emitter:
         self.scope = scope
         self.imports: set[str] = set()
         self.helpers: set[str] = set(checked.helpers_used or ())
+        self.hashable_cache: dict[str, frozenset[str]] = {}
         self.w = _Writer()
 
     # --- file shape ---
 
     def file(self, source_name: str) -> str:
-        for recipe in self.program.recipes:
-            raise _not_yet(recipe, f"the recipe `{recipe.name}`")
         functions = [self.parse_function(), self.part_function(1), self.part_function(2)]
 
         used = closure(self.helpers)
@@ -269,6 +280,7 @@ class _Emitter:
 
     def parse_function(self) -> list[str]:
         def body() -> None:
+            self.nested_recipes()
             self.block(self.program.shared)
             names = self.shared_names()
             self.w.line(f"return {names}" if names else "return None")
@@ -285,9 +297,38 @@ class _Emitter:
             names = self.shared_names()
             if names:
                 self.w.line(f"{names} = parse(lines)")
+            self.nested_recipes()
             self.block(part.body)
 
         return self.function(f"def part{number}(lines):", ast.part_scope(number), body)
+
+    # --- recipes (spec: Code generation rules -> Recipes) ---
+
+    def nested_recipes(self) -> None:
+        """Every recipe the current function needs, as nested defs in dependency order.
+
+        Each def has its header comment above it (above the decorator for `remembering`), and one blank
+        line follows each def, so there is one between nested defs and one after the last.
+        """
+        outer = self.scope
+        for recipe in self.checked.recipes_for(outer):
+            self.comment(recipe)
+            if recipe.remembering:
+                self.imports.add("import functools")
+                self.w.line("@functools.cache")
+            self.scope = ast.recipe_scope(recipe.name)
+            params = ", ".join(self.name(param.name, recipe.line) for param in recipe.params)
+            self.w.line(f"def {self.checked.recipe_py(recipe.name)}({params}):")
+            with self.w.block():
+                self.block(recipe.body)
+            self.scope = outer
+            self.w.lines.append("")
+
+    def stmt_Report(self, node: ast.Report) -> None:
+        self.w.line("return None" if node.value is None else f"return {self.expr(node.value).text}")
+
+    def stmt_ExprStmt(self, node: ast.ExprStmt) -> None:
+        self.w.line(self.expr(node.call).text)
 
     # --- statements ---
 
@@ -685,6 +726,51 @@ class _Emitter:
     def expr_List(self, node: ast.List) -> Code:
         return Code(f"[{', '.join(_paren(self.expr(item), COND) for item in node.items)}]")
 
+    def expr_Call(self, node: ast.Call) -> Code:
+        """`count_paths(start, goal)`; a remembering recipe gets `freeze(…)` around unhashable arguments."""
+        recipe = self.checked.recipe(node.recipe)
+        args = []
+        for arg in node.args:
+            text = _paren(self.expr(arg), COND)
+            if recipe.remembering and not self.hashable(arg):
+                self.helpers.add("freeze")
+                text = f"freeze({text})"
+            args.append(text)
+        return Code(f"{self.checked.recipe_py(node.recipe)}({', '.join(args)})")
+
+    def hashable(self, expr: ast.Expr) -> bool:
+        """True if `expr` is statically hashable as it is (an int, string, bool or a tuple of those)."""
+        return _hashable(expr, self.hashable_names(self.scope))
+
+    def hashable_names(self, scope: str) -> frozenset[str]:
+        """Names that always hold an int, string, bool or tuple of those in the function for `scope`.
+
+        A part sees the hashable shared names it does not rebind. A recipe sees the shared names that
+        are hashable in `parse` and in every part (it may be nested in any of them), and a remembering
+        recipe also its parameters, which every call site froze already.
+        """
+        if scope in self.hashable_cache:
+            return self.hashable_cache[scope]
+        if "/search:" in scope:
+            return frozenset()  # names of the search's nested functions: not analysed (yet)
+        if scope.startswith("recipe:"):
+            recipe = self.checked.recipe(scope.removeprefix("recipe:"))
+            body = recipe.body
+            outer = self.hashable_names(ast.SHARED_SCOPE)
+            for part in self.program.parts:
+                outer &= self.hashable_names(ast.part_scope(part.number))
+            if recipe.remembering:
+                outer |= {param.name for param in recipe.params}
+        elif scope == ast.SHARED_SCOPE:
+            body, outer = self.program.shared, frozenset()
+        else:
+            part = self.program.part(int(scope.removeprefix("part")))
+            body = part.body if part is not None else ()
+            outer = self.hashable_names(ast.SHARED_SCOPE)
+        names = _hashable_names(body, outer)
+        self.hashable_cache[scope] = names
+        return names
+
     # operators
 
     def expr_BinOp(self, node: ast.BinOp) -> Code:
@@ -1039,6 +1125,73 @@ class _Emitter:
         helper = "turn_left" if node.way == "left" else "turn_right"
         self.helpers.add(helper)
         return self.call(helper, node.operand)
+
+
+def _hashable(expr: ast.Expr, names: frozenset[str]) -> bool:
+    """True if `expr` is statically an int, string, bool or None, or a tuple of those.
+
+    `names` are the names known to hold such a value. Anything else gets `freeze(…)` at a remembering
+    recipe's call site, which is harmless for a value that turns out to be hashable after all.
+    """
+    match expr:
+        case ast.Int() | ast.Str() | ast.Bool() | ast.Nothing():
+            return True
+        case ast.Name(name=name):
+            return name in names
+        case ast.Tuple(items=items):
+            return all(_hashable(item, names) for item in items)
+        case ast.BinOp(op=op, left=left, right=right):
+            return op in BOOL_BINOPS or (op in ARITHMETIC and _hashable(left, names) and _hashable(right, names))
+        case ast.UnaryOp(op="neg", operand=operand):
+            return _hashable(operand, names)
+        case ast.UnaryOp():
+            return True  # not, is empty, is not empty
+        case ast.Conditional(then=then, otherwise=otherwise):
+            return _hashable(then, names) and _hashable(otherwise, names)
+        case ast.Conversion(op=op):
+            return op in ("number_in", "digit", "text")
+        case ast.StringOp(op=op):
+            return op not in ("words", "characters", "split")
+        case ast.Aggregate(func=func) | ast.Generator(agg=func):
+            return func in ("sum", "product")
+        case (
+            ast.MathFunc() | ast.Size() | ast.HowMany() | ast.CountWhere() | ast.AnyAll() | ast.Between()
+            | ast.Matches() | ast.GridShows() | ast.Inside() | ast.SpanLength() | ast.Total() | ast.Height()
+            | ast.Width() | ast.Corner() | ast.SpanRange()
+        ):  # fmt: skip
+            return True
+    return False
+
+
+def _hashable_names(body, outer: frozenset[str]) -> frozenset[str]:
+    """Names bound in `body` only by `Let`/`is called`/`is now`/`Increase …` with hashable values or as
+    the counter of `For every … from/below`, plus the `outer` names that `body` never binds.
+
+    Any other binding form (loops over collections, Take, Unpack, generator variables, …) makes a
+    name unhashable. The result is the greatest fixpoint: start from every candidate and drop names
+    whose values need a dropped name, until nothing changes.
+    """
+    values: dict[str, list[ast.Expr]] = {}
+    other: set[str] = set()
+    for node in (n for stmt in body for n in ast.walk(stmt)):
+        if isinstance(node, (ast.Let, ast.Assign, ast.Reassign)):
+            values.setdefault(node.name, []).append(node.value)
+        elif isinstance(node, ast.Update) and isinstance(node.target, ast.Name):
+            values.setdefault(node.target.name, []).append(node.amount or ast.Int(1, line=0, sentence=""))
+        elif isinstance(node, (ast.ForFromTo, ast.ForBelow)):
+            values.setdefault(node.name, [])
+        elif not isinstance(node, NOT_BINDING):
+            for field_name in BINDING_FIELDS:
+                value = getattr(node, field_name, None)
+                other.update([value] if isinstance(value, str) else value if isinstance(value, tuple) else ())
+    local = set(values) - other
+    unbound_outer = outer - set(values) - other
+    while True:
+        names = frozenset(local | unbound_outer)
+        dropped = {name for name in local if not all(_hashable(v, names) for v in values[name])}
+        if not dropped:
+            return names
+        local -= dropped
 
 
 def _mentions(text: str, identifier: str) -> bool:

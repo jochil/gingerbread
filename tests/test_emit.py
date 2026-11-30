@@ -399,8 +399,6 @@ def test_invalid_verb_for_kind_names_line_and_kind(statements, words):
 @pytest.mark.parametrize(
     ("statement", "milestone"),
     [
-        (st(A.Report, i(1), line=5), "M2"),
-        (st(A.Let, "y", x(A.Call, "count paths", "from", (i(1),)), line=5), "M2"),
         (st(A.Create, Kind.GARLAND, "g", line=5), "M4"),
         (st(A.Search, n("rows"), A.GoalKind.SHORTEST, "way", line=5), "M3"),
         (st(A.Let, "y", x(A.Neighbors, i(1), n("rows")), line=5), "M3"),
@@ -415,14 +413,13 @@ def test_later_milestones_raise_a_clear_error(statement, milestone):
     assert milestone in info.value.message
 
 
-def test_recipes_raise_m2():
+def test_uncalled_recipes_are_not_emitted():
+    """Recipes are nested where they are called (tests/test_recipes.py); one nobody calls is left out."""
     recipe = A.Recipe(("double",), "of", (A.Param("x", line=8, sentence="To double of x:"),), False, (),
                       line=8, sentence="To double of x:")  # fmt: skip
     checked = bind(program())
     checked.program = A.Program(header=None, shared=checked.program.shared, recipes=(recipe,), line=1, sentence="")
-    with pytest.raises(GingerbreadError) as info:
-        emit(checked, "day01.gb")
-    assert info.value.line == 8 and "M2" in info.value.message
+    assert "double" not in emit(checked, "day01.gb")
 
 
 def test_answer_outside_a_part_is_an_error():
@@ -434,7 +431,7 @@ def test_answer_outside_a_part_is_an_error():
 def test_every_ast_class_is_emitted_or_has_a_milestone():
     """No AST class falls through silently: each has an emitter method or a milestone error."""
     emitter_methods = {name.split("_", 1)[1] for name in dir(E._Emitter) if name.startswith(("stmt_", "expr_"))}
-    containers = {"Node", "Stmt", "Expr", "Program", "Header", "Part", "Param", "IfBranch", "Otherwise"}
+    containers = {"Node", "Stmt", "Expr", "Program", "Header", "Part", "Recipe", "Param", "IfBranch", "Otherwise"}
     search_parts = {name for name in dir(A) if name.startswith("Search") and name != "Search"} | {"GoTo"}
     for name in dir(A):
         cls = getattr(A, name)

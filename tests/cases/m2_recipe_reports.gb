@@ -1,0 +1,41 @@
+This is the tale of day 2, 2024.
+The elves unwrapped the gifts as number lines called reports.
+Let most be 3.
+Let first-safe be safe of the first of reports.
+
+To safe of levels:
+    Note: a report is safe if it only rises or only falls, by 1 to most at each step.
+    Let rising be yes.
+    Let falling be yes.
+    For every i below the size of levels minus 1:
+        Let step be levels at (i plus 1) minus levels at i.
+        If step is less than 1 or step is greater than most:
+            Rising is now no.
+        If step is greater than -1 or step is less than -most:
+            Falling is now no.
+    Report rising or falling.
+
+Part one:
+    The elves whisper "first report safe:", first-safe.
+    Santa receives a star for the count of r in reports where safe of r.
+
+Part two:
+    Let amount be 0.
+    For each levels in reports:
+        Let done be the size of levels is greater than 0.
+        If safe of levels and done:
+            Increase amount.
+        Otherwise if dampened safe of levels:
+            Increase amount.
+    Shout for amount.
+    Santa receives a star for amount.
+
+To dampened safe of levels:
+    For every i below the size of levels:
+        If safe of levels without item i:
+            Report yes.
+    Report no.
+
+To shout for value:
+    The elves whisper "safe reports:", value.
+    Report.

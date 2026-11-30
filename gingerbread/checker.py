@@ -153,6 +153,11 @@ class _Checker:
         self.recipes = {recipe.name: recipe for recipe in program.recipes}
         self.calls: dict[str, list[str]] = {}  # function scope -> recipes it calls directly, first call first
         self.frames: list[_Frame] = []
+        self._line = 0  # line of the statement being checked (for errors raised while binding)
+        self.recipe_python_names = {name: python_name(name, reserved) for name in self.recipes}
+        self.recipe_of_python_name = {py: name for name, py in self.recipe_python_names.items()}
+        self.shared_reads: dict[str, set[str]] = {}  # recipe name -> shared names its body reads
+        self.shared_calls: list[tuple[ast.Call, frozenset[str]]] = []  # calls in parse() + names bound then
 
     # --- driver -------------------------------------------------------------------------------------
 
@@ -165,22 +170,26 @@ class _Checker:
             self.frames = [shared]
             if isinstance(unit, ast.Recipe):
                 self._open(ast.recipe_scope(unit.name), "recipe")
-                # Hook for kind annotations (`from s as a sack`, recipes issue): the parser fills
-                # Param.kind, and a parameter starts with that kind, so Put/Take on it work.
-                for param in unit.params:
+                # A parameter starts with the kind its annotation names (`from s as a sack`), so
+                # Put/Take on it work; without one it is `unknown`.
+                self._line = unit.line
+                for i, param in enumerate(unit.params):
+                    if any(other.name == param.name for other in unit.params[:i]):
+                        raise _error(unit.line, f"The recipe '{unit.name}' has two parameters called {param.name}")
                     self._bind(param.name, param.kind or UNKNOWN)
             else:
                 self._open(ast.part_scope(unit.number), "part")
             self._block(unit.body)
             self._close()
         self.frames = []
+        self._check_shared_calls()
         return ast.CheckedProgram(
             program=self.program,
             kinds=self.kinds,
             python_names=self.python_names,
             recipe_calls=self._recipe_calls(),
             shared_names=self.shared_names,
-            recipe_python_names={name: python_name(name, self.reserved) for name in self.recipes},
+            recipe_python_names=dict(self.recipe_python_names),
         )
 
     def _check_layout(self) -> None:
@@ -198,11 +207,30 @@ class _Checker:
             if part.number in parts:
                 raise _error(part.line, f"Part {part.number} appears twice")
             parts.add(part.number)
-        recipes: set[str] = set()
+        recipes: dict[str, str] = {}  # Python name -> recipe name
         for recipe in self.program.recipes:
-            if recipe.name in recipes:
+            py = python_name(recipe.name, self.reserved)
+            if recipe.name in recipes.values():
                 raise _error(recipe.line, f"There is already a recipe called '{recipe.name}'")
-            recipes.add(recipe.name)
+            if py in recipes:
+                raise _error(recipe.line, f"'{recipe.name}' is too close to the recipe '{recipes[py]}'; rename one")
+            recipes[py] = recipe.name
+
+    def _check_shared_calls(self) -> None:
+        """A recipe called in the shared setup may only read shared names that exist at that point.
+
+        The nested `def` reads the names of `parse()` when it runs, so a name made later in the shared
+        setup would raise NameError. In a part every shared name is unpacked before any code runs.
+        """
+        for call, bound in self.shared_calls:
+            for name in self._nesting_order([call.recipe]):
+                missing = sorted(self.shared_reads.get(name, set()) - bound)
+                if missing:
+                    raise _error(
+                        call.line,
+                        f"The recipe '{name}' reads {missing[0]}, which the shared setup only makes later; "
+                        f"move this sentence below the one that makes {missing[0]}",
+                    )
 
     def _recipe_calls(self) -> dict[str, list[str]]:
         """Per function scope (shared, parts): every recipe it nests, transitively, callees first."""
@@ -280,12 +308,17 @@ class _Checker:
                 return i, self.frames[i].env[name]
         return None
 
-    def _bind(self, name: str, kind: ast.Kind, export: bool = True) -> None:
+    def _bind(self, name: str, kind: ast.Kind, export: bool = True, line: int | None = None) -> None:
         """Bind `name` in the current scope with `kind` (no checks)."""
         frame = self.frame
         key = (frame.scope, name)
         if key not in self.python_names:
-            self.python_names[key] = python_name(name, self.reserved)
+            py = python_name(name, self.reserved)
+            if py in self.recipe_of_python_name:
+                recipe = self.recipe_of_python_name[py]
+                message = f"{name} is already the name of the recipe '{recipe}'; pick another name"
+                raise _error(line or self._line, message)
+            self.python_names[key] = py
             self.kinds[key] = kind
         if frame.role == "shared" and export and name not in self.shared_names:
             self.shared_names.append(name)
@@ -303,14 +336,25 @@ class _Checker:
                 raise _error(
                     line, f"A search cannot change {name}, which belongs outside it; read the result after the search"
                 )
-        self._bind(name, kind, export)
+        self._bind(name, kind, export, line)
 
     def _ref(self, name: str, line: int) -> ast.Kind:
         """Kind of a name that is read; error if it is not bound here or in an enclosing scope."""
         found = self._lookup(name)
         if found is None:
             raise _error(line, f"I don't know {name} yet; create it first, e.g. 'Let {name} be …'")
-        return found[1]
+        index, kind = found
+        scope = self._function_scope()
+        if index == 0 and scope != ast.SHARED_SCOPE:
+            if name not in self.shared_names:  # a loop variable of the shared setup: parse() keeps it
+                raise _error(
+                    line,
+                    f"{name} is a loop variable of the shared setup; only names made with Let, "
+                    "'is called' or a creation are shared",
+                )
+            if scope.startswith("recipe:"):
+                self.shared_reads.setdefault(scope.removeprefix("recipe:"), set()).add(name)
+        return kind
 
     def _known_kind(self, name: str, line: int) -> ast.Kind:
         """Kind of a name used by a kind-dependent verb (`Put`, `Take`, `Remove`, `For each A and B in`)."""
@@ -363,6 +407,7 @@ class _Checker:
 
     def _block(self, body: Iterable[ast.Stmt]) -> None:
         for stmt in body:
+            self._line = stmt.line
             getattr(self, f"_stmt_{type(stmt).__name__}", self._stmt_generic)(stmt)
 
     def _stmt_generic(self, stmt: ast.Stmt) -> None:
@@ -474,6 +519,15 @@ class _Checker:
         if self.frame.role != "part":
             raise _error(stmt.line, "Santa can only receive a star inside 'Part one:' or 'Part two:'")
         self._expr(stmt.value)
+
+    def _stmt_Report(self, stmt: ast.Report) -> None:
+        if self.frame.role == "search":
+            raise _error(stmt.line, "'Report' cannot be used inside a search; report after the search")
+        if self.frame.role != "recipe":
+            hint = "a part ends with 'Santa receives a star for …'"
+            raise _error(stmt.line, f"'Report' only works inside a recipe; {hint}")
+        if stmt.value is not None:
+            self._expr(stmt.value)
 
     def _stmt_Stop(self, stmt: ast.Stop | ast.Skip) -> None:
         if self.frame.loop_depth == 0:
@@ -593,8 +647,11 @@ class _Checker:
             raise _error(call.line, f"I don't know a recipe called '{call.recipe}'")
         if len(call.args) != len(recipe.params):
             raise _error(call.line, f"'{call.recipe}' needs {len(recipe.params)} values, but got {len(call.args)}")
-        callees = self.calls.setdefault(self._function_scope(), [])
+        scope = self._function_scope()
+        callees = self.calls.setdefault(scope, [])
         if call.recipe not in callees:
             callees.append(call.recipe)
+        if scope == ast.SHARED_SCOPE:
+            self.shared_calls.append((call, frozenset(self.frames[0].env)))
         for arg in call.args:
             self._expr(arg)
