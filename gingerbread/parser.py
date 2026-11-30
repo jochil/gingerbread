@@ -30,7 +30,7 @@ from __future__ import annotations
 import difflib
 import functools
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from gingerbread import ast as A
 from gingerbread.errors import GingerbreadError
@@ -244,6 +244,7 @@ class _Parser:
         # longest recipe name first, so the longest known name wins
         self.recipes = sorted(recipes.items(), key=lambda item: -len(item[0][0]))
         self.check_unique = check_unique
+        self.in_next_states = False  # inside a `The next states are:` block: `Go to` is allowed
 
     # --- program and blocks ----------------------------------------------------------------------
 
@@ -303,10 +304,19 @@ class _Parser:
         if s.is_note:
             return A.Note(s.note or "", line=s.line, sentence=s.text), i + 1
         result = self.sentence(s)
+        if isinstance(result, A.GoTo) and not self.in_next_states:
+            raise _error(s.line, "'Go to …' only belongs inside a 'The next states are:' block of a Search")
+        if isinstance(result, A.SearchState):
+            raise _error(s.line, "'A state is …' is only valid as the first line of a Search block")
+        if type(result) in _SEARCH_ORDER or (isinstance(result, _Opener) and result.tag == "next_states"):
+            label = _search_label(result)
+            raise _error(s.line, f"{label} only belongs directly inside a 'Search … called NAME:' block")
         if not isinstance(result, _Opener):
             return result, i + 1
         if result.tag in ("otherwise", "otherwise_if"):
             raise _error(s.line, "'Otherwise' must follow an 'If' block at the same indentation")
+        if result.tag == "search":
+            return self.search_body(sentences, i, indent, result)
         body, i = self.body(sentences, i, indent)
         if result.tag != "if":
             return result.build(body), i
@@ -334,6 +344,71 @@ class _Parser:
         if sentences[j].indent > indent + 1:
             raise _error(sentences[j].line, "this block is indented too far (use 4 more spaces than the line above)")
         return self.block(sentences, j, indent + 1)
+
+    def search_body(self, sentences: list[Sentence], i: int, indent: int, opener: _Opener) -> tuple[A.Search, int]:
+        """The body of the Search opener sentences[i]: only the search sub-sentences, in the fixed
+        order of `_SEARCH_ORDER`, each at most once except `Starting from`; `Note:` lines anywhere."""
+        s = sentences[i]
+        j = i + 1
+        if j >= len(sentences) or sentences[j].indent <= indent:
+            raise _error(s.line, "a sentence ending in ':' must be followed by a block indented 4 more spaces")
+        inner = indent + 1
+        parts: dict[str, object] = {}
+        starts: list[A.SearchStart] = []
+        notes: list[A.Note] = []
+        last = -1  # position in _SEARCH_ORDER of the last sub-sentence
+        first = True
+        while j < len(sentences) and sentences[j].indent >= inner:
+            sub = sentences[j]
+            if sub.indent > inner:
+                raise _error(sub.line, "this line is indented further than the block it is in")
+            if sub.is_note:
+                notes.append(A.Note(sub.note or "", line=sub.line, sentence=sub.text))
+                j += 1
+                continue
+            result = self.sentence(sub)
+            key = "next_states" if isinstance(result, _Opener) and result.tag == "next_states" else type(result)
+            if key not in _SEARCH_ORDER:
+                if isinstance(result, A.GoTo):
+                    raise _error(sub.line, "'Go to …' only belongs inside the 'The next states are:' block")
+                raise _error(
+                    sub.line,
+                    "only the search sentences (A state is, Starting from, The next states are, Every step "
+                    "costs, Only where, Avoiding, Stop when, Guessing by, Remembering the path) can stand "
+                    "directly inside a Search block",
+                )
+            order = _SEARCH_ORDER[key]
+            label = _search_label(result)
+            if key is A.SearchState and not first:
+                raise _error(sub.line, "'A state is …' must be the first line of the Search block")
+            if order < last:
+                raise _error(
+                    sub.line,
+                    f"{label} is out of order; a Search block lists its sentences in this order: A state is, "
+                    "Starting from, The next states are, Every step costs, Only where, Avoiding, Stop when, "
+                    "Guessing by, Remembering the path",
+                )
+            if order == last and key is not A.SearchStart:
+                raise _error(sub.line, f"a Search block has only one {label}")
+            last = order
+            first = False
+            if key == "next_states":
+                outer, self.in_next_states = self.in_next_states, True
+                try:
+                    body, j = self.body(sentences, j, inner)
+                finally:
+                    self.in_next_states = outer
+                parts["next_states"] = result.build(body)
+                continue
+            j += 1
+            if key is A.SearchStart:
+                starts.append(result)
+            else:
+                parts[_SEARCH_FIELDS[key]] = result
+        if not starts:
+            raise _error(s.line, "a Search needs at least one 'Starting from …' line")
+        search = opener.build(())
+        return replace(search, starts=tuple(starts), notes=tuple(notes), **parts), j
 
     # --- one sentence: then, narrators, forms ----------------------------------------------------
 
@@ -1455,6 +1530,139 @@ class _Parser:
         p = c.pos
         return self._block_form(c, "block", lambda body: A.RepeatSkippingCycles(count, name, body, **p))
 
+    # --- search ----------------------------------------------------------------------------------
+    # The sub-sentences parse anywhere as sentences; where they may stand (directly inside a Search
+    # block, in the fixed order; `Go to` only inside `The next states are:`) is checked by
+    # `statement` and `search_body`.
+
+    def s_search(self, c: _Cursor) -> _Opener:
+        """`Search POSTFIX for GOAL-KIND[,] called NAME:` (the body is read by `search_body`)."""
+        c.need("search")
+        space = self.postfix(c)
+        c.expect("for", after="in 'Search SPACE for the shortest way, called NAME:'")
+        goal = self.goal_kind(c)
+        c.accept_sym(",")
+        c.expect("called", after="after the goal of the search")
+        name = self.name(c)
+        p = c.pos
+        return self._block_form(c, "search", lambda body: A.Search(space, goal, name, **p))
+
+    def goal_kind(self, c: _Cursor) -> A.GoalKind:
+        """`[ART] shortest way | [ART] cheapest way | every reachable state | every way`"""
+        if c.accept("every", "reachable", "state"):
+            return A.GoalKind.EVERY_REACHABLE
+        if c.accept("every", "way"):
+            return A.GoalKind.EVERY_WAY
+        start = c.i
+        c.accept_article()
+        if c.accept("shortest", "way"):
+            return A.GoalKind.SHORTEST
+        if c.accept("cheapest", "way"):
+            return A.GoalKind.CHEAPEST
+        c.i = start
+        c.fail(
+            "expected the goal of the search: 'the shortest way', 'the cheapest way', "
+            f"'every reachable state' or 'every way', found {c.found()}"
+        )
+
+    def s_search_state(self, c: _Cursor) -> A.Stmt:
+        """`A state is [ART] NAME {, [ART] NAME} [and [ART] NAME].`"""
+        c.accept_article()
+        c.need("state", "is")
+        fields = [self.article_name(c)]
+        while c.accept_sym(","):
+            fields.append(self.article_name(c))
+        if c.accept("and"):
+            fields.append(self.article_name(c))
+        self.end(c)
+        return A.SearchState(tuple(fields), **c.pos)
+
+    def s_search_start(self, c: _Cursor) -> A.Node:
+        """`Starting from EXPR {, EXPR}.`"""
+        c.need("starting", "from")
+        values = self.exprlist(c)
+        self.end(c)
+        return A.SearchStart(values, **c.pos)
+
+    def s_search_next_states(self, c: _Cursor) -> _Opener:
+        """`[ART] next states are:` (its block may contain `Go to …`)."""
+        c.accept_article()
+        c.need("next", "states", "are")
+        p = c.pos
+        return self._block_form(c, "next_states", lambda body: A.SearchNextStates(body, **p))
+
+    def s_go_to(self, c: _Cursor) -> A.Stmt:
+        """`[NARR] go to EXPR {, EXPR}.`"""
+        c.need("go", "to")
+        values = self.exprlist(c)
+        self.end(c)
+        return A.GoTo(values, **c.pos)
+
+    def s_search_cost(self, c: _Cursor) -> A.Node:
+        """`Every step costs EXPR.`"""
+        c.need("every", "step", "costs")
+        value = self.expr(c)
+        self.end(c)
+        return A.SearchCost(value, **c.pos)
+
+    def s_search_only_where(self, c: _Cursor) -> A.Node:
+        """`Only where COND.`"""
+        c.need("only", "where")
+        cond = self.expr(c)
+        self.end(c)
+        return A.SearchOnlyWhere(cond, **c.pos)
+
+    def s_search_avoiding(self, c: _Cursor) -> A.Node:
+        """`Avoiding "TEXT".`"""
+        c.need("avoiding")
+        text = self.string_value(c, "the character to avoid")
+        self.end(c)
+        return A.SearchAvoiding(text, **c.pos)
+
+    def s_search_stop_when(self, c: _Cursor) -> A.Node:
+        """`Stop when COND.`"""
+        c.need("stop", "when")
+        cond = self.expr(c)
+        self.end(c)
+        return A.SearchStopWhen(cond, **c.pos)
+
+    def s_search_guess(self, c: _Cursor) -> A.Node:
+        """`Guessing by EXPR.`"""
+        c.need("guessing", "by")
+        value = self.expr(c)
+        self.end(c)
+        return A.SearchGuess(value, **c.pos)
+
+    def s_search_remember_path(self, c: _Cursor) -> A.Node:
+        """`Remembering [ART] path.`"""
+        c.need("remembering")
+        c.accept_article()
+        c.expect("path", after="in 'Remembering the path.'")
+        self.end(c)
+        return A.SearchRememberPath(**c.pos)
+
+    def s_shortest_way(self, c: _Cursor) -> A.Stmt:
+        """`[ART] shortest way through POSTFIX from SUM to SUM[, avoiding "TEXT"][,] is called NAME.`
+
+        The Search short form; tried before the generic `Assign`.
+        """
+        c.accept_article()
+        c.need("shortest", "way", "through")
+        grid = self.postfix(c)
+        c.expect("from", after="in 'The shortest way through GRID from P to Q, is called NAME.'")
+        start = self.sum_(c)
+        c.expect("to", after="in 'The shortest way through GRID from P to Q, is called NAME.'")
+        goal = self.sum_(c)
+        avoiding = None
+        if c.sym(",") and c.word(1) == "avoiding":
+            c.i += 2
+            avoiding = self.string_value(c, "the character to avoid")
+        c.accept_sym(",")
+        c.expect("is", "called", after="in 'The shortest way through GRID from P to Q, is called NAME.'")
+        name = self.name(c)
+        self.end(c)
+        return A.ShortestWay(grid, start, goal, name, avoiding, **c.pos)
+
     # --- simple statements -----------------------------------------------------------------------
 
     def s_answer(self, c: _Cursor) -> A.Stmt:
@@ -1551,12 +1759,24 @@ STATEMENT_FORMS: list[str] = [
     "repeat_until_stable",
     "repeat_times",
     "repeat_skipping",
+    "search",
+    "search_state",
+    "search_start",
+    "search_next_states",
+    "go_to",
+    "search_cost",
+    "search_only_where",
+    "search_avoiding",
+    "search_stop_when",
+    "search_guess",
+    "search_remember_path",
     "answer",
     "report",
     "whisper",
     "show",
     "stop",
     "skip",
+    "shortest_way",  # before assign: `The shortest way … is called NAME.` is no Assign
     "assign",
     "call",
 ]
@@ -1608,12 +1828,32 @@ FORM_TEMPLATES: dict[str, tuple[str, ...]] = {
     "repeat_until_stable": ("Repeat until NAME stops changing:",),
     "repeat_times": ("Repeat N times:",),
     "repeat_skipping": ("Repeat N times, skipping cycles in NAME:",),
+    "search": (
+        "Search NAME for the shortest way, called NAME:",
+        "Search NAME for the cheapest way, called NAME:",
+        "Search NAME for every reachable state, called NAME:",
+        "Search NAME for every way, called NAME:",
+    ),
+    "search_state": ("A state is NAME, NAME and NAME.",),
+    "search_start": ("Starting from X, X.",),
+    "search_next_states": ("The next states are:",),
+    "go_to": ("Go to X, X.",),
+    "search_cost": ("Every step costs X.",),
+    "search_only_where": ("Only where COND.",),
+    "search_avoiding": ('Avoiding "#".',),
+    "search_stop_when": ("Stop when COND.",),
+    "search_guess": ("Guessing by X.",),
+    "search_remember_path": ("Remembering the path.",),
     "answer": ("Santa receives a star for X.",),
     "report": ("Report X.", "Report."),
     "whisper": ("Whisper X.",),
     "show": ("Show NAME.",),
     "stop": ("Stop.",),
     "skip": ("Skip.",),
+    "shortest_way": (
+        "The shortest way through NAME from X to X, is called NAME.",
+        'The shortest way through NAME from X to X, avoiding "#", is called NAME.',
+    ),
     "assign": ("X is called NAME.",),
     "call": ("RECIPE of X.",),
 }
@@ -1787,6 +2027,47 @@ def _narrator_length(toks: list[Token]) -> int:
     if len(toks) > k and toks[k].kind == WORD and toks[k].value in NARRATORS:
         return k + 1
     return 0
+
+
+#: The search sub-sentences in their fixed order (spec: Grammar reference, `searchbody`).
+_SEARCH_ORDER: dict[object, int] = {
+    A.SearchState: 0,
+    A.SearchStart: 1,
+    "next_states": 2,
+    A.SearchCost: 3,
+    A.SearchOnlyWhere: 4,
+    A.SearchAvoiding: 5,
+    A.SearchStopWhen: 6,
+    A.SearchGuess: 7,
+    A.SearchRememberPath: 8,
+}
+#: Sub-sentence node -> its field of `ast.Search` (SearchStart goes into `starts`).
+_SEARCH_FIELDS: dict[type, str] = {
+    A.SearchState: "state",
+    A.SearchCost: "cost",
+    A.SearchOnlyWhere: "only_where",
+    A.SearchAvoiding: "avoiding",
+    A.SearchStopWhen: "stop_when",
+    A.SearchGuess: "guess",
+    A.SearchRememberPath: "remember_path",
+}
+_SEARCH_LABELS: dict[object, str] = {
+    A.SearchState: "'A state is …'",
+    A.SearchStart: "'Starting from …'",
+    "next_states": "'The next states are:'",
+    A.SearchCost: "'Every step costs …'",
+    A.SearchOnlyWhere: "'Only where …'",
+    A.SearchAvoiding: "'Avoiding …'",
+    A.SearchStopWhen: "'Stop when …'",
+    A.SearchGuess: "'Guessing by …'",
+    A.SearchRememberPath: "'Remembering the path.'",
+}
+
+
+def _search_label(result: object) -> str:
+    """How an error message names a search sub-sentence (node or `next_states` opener)."""
+    key = "next_states" if isinstance(result, _Opener) else type(result)
+    return _SEARCH_LABELS[key]
 
 
 def _starts_with_otherwise(s: Sentence) -> bool:
