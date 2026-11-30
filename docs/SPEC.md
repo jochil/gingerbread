@@ -119,7 +119,7 @@ The operand of every `the X of EXPR` form is parsed at the postfix level (10): `
 * **Aggregates:** `the sum of xs`, `the product of xs` (`math.prod`), `the least of xs`, `the greatest of xs`, `the least of xs by EXPR` / `the greatest of xs by EXPR` (`min`/`max` with a key; `it` is the element), `any X in xs where COND`, `every X in xs where COND` (`all`).
 * **Sequences:** `xs paired with ys` (`list(zip(xs, ys))`), `xs without item I` (copy without index I), `the windows of N in xs` (list of N-tuples), `xs sorted`, `xs sorted by EXPR` (`it` in scope), `… descending`, `xs reversed`, `a copy of x`, `a deep copy of x`.
 * **Math:** `the absolute of x`, `the sign of x`, `the gcd of a and b`, `the lcm of xs`, `the square root of x` (`math.isqrt` for ints), `the distance from P to Q` (Manhattan).
-* **Conversion:** `the number in s` (first int), `the numbers in s` (all ints), `the digits of n`, `the digit of s` (`int(s)` for one char), `the text of x` (`str`).
+* **Conversion:** `the number in s` (first int), `the numbers in s` (all ints, `-` read as a sign), `the whole numbers in s` (all unsigned ints: `[int(x) for x in re.findall(r"\d+", s)]`, so `11-22` gives `[11, 22]`), `the number of s` (`int(s)` for the whole string), `the digits of n`, `the digit of s` (`int(s)` for one char), `the text of x` (`str`).
 
 ### Strings
 
@@ -217,6 +217,7 @@ Places are `(row, col)` tuples, with row 0 at the top. Directions are constant v
 | `grid at P is now "#".` | `grid[p[0]][p[1]] = "#"` |
 | `grid shows "#" at P` (condition) | `grid[p[0]][p[1]] == "#"` |
 | `P is inside grid` | `0 <= p[0] < len(grid) and 0 <= p[1] < len(grid[0])` |
+| `P is not inside grid` | `not (0 <= p[0] < len(grid) and 0 <= p[1] < len(grid[0]))` |
 | `the place where grid shows "S"` | helper `find(grid, "S")` (first, row-major) |
 | `the places in grid [showing "#"]` | helper `places(grid, ch=None)` |
 | `the neighbors of P in grid` | helper `neighbors4(grid, p)` (inside only) |
@@ -913,5 +914,6 @@ Things to notice: the helpers sit above the main block; every search variable is
 | Scanning captures | In `every match of` / `For each match of`, a `{name}` group cannot contain the punctuation or whitespace that appears in the pattern's literal text. For `mul({a},{b})` the group is `([^(),]*?)`. With plain `(.*?)`, the official 2024 day 3 example gives a capture of `64](mul(11,8` and skips `mul(11,8)`, so the answer is wrong. Whole-string forms (`matches`, `Read … as`) keep `(.*?)`, because the anchors prevent this. |
 | Pattern emission details | The match variable is `match` (a reserved Gingerbread word, so no user name collides with it). Extra patterns in one `and` chain use `match_2`, `match_3`, … A placeholder that ends a scanning pattern is greedy (`[^…]*`), because a lazy group at the end would always capture nothing. `every match of` with two or more names gives tuples, with one name plain values, and with none the matched texts. Captures bind inside the branch only: the rest of the same condition cannot use them. |
 | Floorplan transforms | `grid flipped` → `[row[:] for row in grid[::-1]]` (rows copied, because the spec says new grids, and `grid[::-1]` would share rows). Flipped, turned-right and columns of a floorplan are floorplans again. A floorplan only turns right; `turned left/around` on a floorplan is an error that says to turn right 3 or 2 times. `the place where` with no match is `nothing`. |
+| New forms approved by the user (2026-11-30) | `the whole numbers in s` (unsigned ints, because `the numbers in "11-22"` gives `[11, -22]`), `the number of s` (`int(s)`), and `P is not inside G` (the negation of `is inside`, like `is not in`). These are language-surface additions, asked and approved. |
 
 **Later:** syntax highlighting and an LSP for `.gb`; a REPL (`gb play`); a native backend (bytecode VM or Cranelift) reusing `ast.py` and `checker.py`, if PyPy ever gets too slow.
