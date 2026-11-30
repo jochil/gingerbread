@@ -298,7 +298,7 @@ def test_check_error_exit_code(repo, fake_stages, monkeypatch, capsys):
 
     monkeypatch.setattr(parser, "parse", broken, raising=False)
     assert cli.main(["check", "2025", "7"]) == 1
-    assert capsys.readouterr().err == "day07.gb line 12: no sentence form matches\nDid you mean: Increase X by N.\n"
+    assert capsys.readouterr().err == 'day07.gb line 12: no sentence form matches. Did you mean: "Increase X by N."?\n'
 
 
 def test_build_prints_warnings(repo, fake_stages, capsys):

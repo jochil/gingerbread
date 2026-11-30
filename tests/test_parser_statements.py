@@ -281,7 +281,7 @@ ERRORS = [
     ("Put x in s.\n", 1, "'into NAME' or 'at the front of NAME'"),
     ("Increase 3.\n", 1, "only a name"),
     ("Let let be 1.\n", 1, "reserved"),
-    ("Frobnicate the gizmo.\n", 1, "I don't know a sentence that starts with 'Frobnicate'"),
+    ("Frobnicate the gizmo.\n", 1, 'I don\'t understand "Frobnicate the gizmo."'),
     ("For each x of xs:\n    Stop.\n", 1, "expected 'in'"),
     ("A stocking called beams holds.\n", 1, "expected a value"),
 ]  # fmt: skip
@@ -292,8 +292,7 @@ def test_errors_have_line_and_message(source, line, fragment):
     err = error(source)
     assert err.line == line
     assert fragment in err.message
-    assert str(err).startswith(f"line {line}: ")
-    assert err.suggestions == []
+    assert str(err).startswith(f"line {line}: ")  # suggestions: tests/test_errors.py
 
 
 def test_error_column_points_at_the_problem():

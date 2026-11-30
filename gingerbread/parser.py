@@ -21,17 +21,20 @@ How a sentence is matched (spec: Design principles 2-3, Ambiguity rules):
 * Articles (`the`, `a`, `an`) are skipped only at the ART spots of the EBNF and inside fixed phrases
   (`the size of`, `a copy of`, `at the front of`, `a star` ...). In a NAME slot `a` and `an` are names.
 * A form that does not match raises `_Fail` with the token position it reached. If no form matches,
-  the failure that got furthest becomes the `GingerbreadError` (ties: the earlier form wins).
+  the failure that got furthest becomes the `GingerbreadError` (ties: the earlier form wins). Its
+  `suggestions` are the closest templates of `FORM_TEMPLATES` (see `suggest`, spec: Design principle 9).
 """
 
 from __future__ import annotations
 
+import difflib
+import functools
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from gingerbread import ast as A
 from gingerbread.errors import GingerbreadError
-from gingerbread.lexer import INT, STRING, SYMBOL, WORD, Sentence, Token, lemma
+from gingerbread.lexer import INT, STRING, SYMBOL, WORD, Sentence, Token, lemma, lex
 
 # --- vocabulary ----------------------------------------------------------------------------------
 
@@ -370,11 +373,14 @@ class _Parser:
             assert len(matches) == 1, f"line {ctx.line}: {ctx.sentence!r} matches {[m[0] for m in matches]}"
             return matches[0][1]
         best = max(failures, key=lambda f: f.pos)
+        if not toks:
+            raise _error(ctx.line, "this sentence is empty", ctx.last)
         if best.pos < 0:
-            if not toks:
-                raise _error(ctx.line, "this sentence is empty", ctx.last)
-            raise _error(ctx.line, f"I don't know a sentence that starts with '{toks[0].text}'", toks[0])
-        raise _error(ctx.line, best.message, best.token or ctx.last)
+            err = _error(ctx.line, f'I don\'t understand "{ctx.sentence}"', toks[0])
+        else:
+            err = _error(ctx.line, best.message, best.token or ctx.last)
+        err.suggestions = suggest(toks, ctx.opens_block)
+        raise err
 
     # --- shared pieces ---------------------------------------------------------------------------
 
@@ -1552,6 +1558,137 @@ STATEMENT_FORMS: list[str] = [
     "assign",
     "call",
 ]
+
+#: "Did you mean" templates, keyed by the names of STATEMENT_FORMS (a test asserts every form has
+#: at least one, and that each template matches its own form when its slots are filled in).
+#: Slots are upper-case words: NAME (a name), X (any value), VALUES (a list, set …), COND (a
+#: condition), N (a number), KEY, KIND, FORMAT, YEAR, RECIPE (a recipe's words), "PATTERN".
+FORM_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "header": ("This is the tale of day N, YEAR.",),
+    "unwrap": ("The elves unwrapped the gifts as FORMAT called NAME.",),
+    "part": ("Part N:",),
+    "recipe": ("To RECIPE of NAME:", "To RECIPE with NAME and NAME:"),
+    "let": ("Let NAME be X.",),
+    "reassign": ("NAME is now X.", "NAME at KEY is now X."),
+    "update": ("Increase NAME by X.", "Decrease NAME by X.", "Multiply NAME by X.", "Increase NAME."),
+    "unpack": ("Unpack X into NAME and NAME.",),
+    "swap": ("Swap NAME and NAME.",),
+    "create": ("A KIND called NAME.", "A KIND called NAME holds X, X.", "A KIND called NAME with default X."),
+    "create_into": ("Into a KIND called NAME, put X, X.",),
+    "put": ("Put X into NAME.", "Put X at the front of NAME.", "Put X into NAME with priority X."),
+    "take": ("Take NAME from NAME.", "Take NAME from the back of NAME.", "Take NAME and NAME from NAME."),
+    "remove": ("Remove X from NAME.",),
+    "count": ("Count X in NAME.",),
+    "add_road": ("Add a road from X to X to NAME.", "Add a road from X to X of length N to NAME."),
+    "add_to": ("Add X to KEY in NAME.",),
+    "rotate": ("Rotate NAME by X.",),
+    "join": ("Join X and X in NAME.",),
+    "read_as": ('Read X as "PATTERN".',),
+    "if": ("If COND:",),
+    "otherwise_if": ("Otherwise if COND:",),
+    "otherwise": ("Otherwise:",),
+    "while": ("While COND:", "Until COND:"),
+    "for_each_match": ('For each match of "PATTERN" in X:',),
+    "for_each": (
+        "For each NAME in VALUES:",
+        "For each NAME and NAME in VALUES:",
+        "For each NAME at NAME in VALUES:",
+    ),
+    "for_every_from": ("For every NAME from X to X:", "For every NAME from X down to X:"),
+    "for_every_below": ("For every NAME below X:",),
+    "for_every_pair": ("For every pair NAME and NAME in VALUES:",),
+    "for_every_group": ("For every group NAME of N in VALUES:",),
+    "for_every_window": ("For every window NAME of N in VALUES:",),
+    "for_every_order": ("For every order NAME of VALUES:",),
+    "for_every_choice_of": ("For every choice NAME of N from VALUES:",),
+    "for_every_choice_from": ("For every choice NAME from VALUES and NAME from VALUES:",),
+    "repeat_forever": ("Repeat forever:",),
+    "repeat_until_stable": ("Repeat until NAME stops changing:",),
+    "repeat_times": ("Repeat N times:",),
+    "repeat_skipping": ("Repeat N times, skipping cycles in NAME:",),
+    "answer": ("Santa receives a star for X.",),
+    "report": ("Report X.", "Report."),
+    "whisper": ("Whisper X.",),
+    "show": ("Show NAME.",),
+    "stop": ("Stop.",),
+    "skip": ("Skip.",),
+    "assign": ("X is called NAME.",),
+    "call": ("RECIPE of X.",),
+}
+
+_SLOT = "_"
+#: `receive` is no statement verb (no lemma), but `Santa receive a star` should still look like the answer.
+_RECEIVES = {"receive": "receives", "received": "receives"}
+_KIND = "<kind>"  # a kind name stays recognisable: `A stocking named seen.` is close to `A KIND called NAME.`
+#: Only suggest templates at least this similar (difflib ratio on the normalised word sequences).
+SUGGESTION_CUTOFF = 0.4
+
+
+def _normalise(toks: list[Token], vocabulary: frozenset[str] | None = None) -> tuple[str, ...]:
+    """A sentence as comparable words: lowercase, without `then`, narrator and articles; the narrator's
+    verb in its lemma form; names, literals, symbols and kind names replaced by one slot word (runs of
+    slots collapse into one). With a `vocabulary`, every word outside it counts as a name. In templates
+    (vocabulary None) the upper-case words are the slots."""
+    toks = list(toks)
+    if toks and toks[0].kind == WORD and toks[0].value == "then":
+        toks = toks[1:]
+    n = _narrator_length(toks)
+    if n and n < len(toks):
+        verb = toks[n]
+        toks = toks[n:]
+        verb_lemma = (lemma(verb.value) or _RECEIVES.get(verb.value)) if verb.kind == WORD else None
+        if verb_lemma:
+            toks[0] = Token(WORD, verb_lemma, verb.text, verb.line, verb.col)
+    words: list[str] = []
+    for t in toks:
+        if t.kind == WORD and t.value in ARTICLES:
+            continue
+        if t.kind == WORD and (t.value in KIND_WORDS or (vocabulary is None and t.text == "KIND")):
+            word = _KIND
+        elif t.kind != WORD:
+            word = _SLOT
+        elif vocabulary is None:
+            word = _SLOT if t.text.isupper() else t.value
+        else:
+            word = t.value if t.value in vocabulary else _SLOT
+        if not (word == _SLOT and words and words[-1] == _SLOT):
+            words.append(word)
+    return tuple(words)
+
+
+@functools.cache
+def _template_index() -> tuple[list[tuple[str, tuple[str, ...], bool]], frozenset[str]]:
+    """(template, normalised words, opens a block) for every template in STATEMENT_FORMS order, and
+    the vocabulary: every literal word of the templates."""
+    index = []
+    for name in STATEMENT_FORMS:
+        for template in FORM_TEMPLATES[name]:
+            (sentence,) = lex(template)
+            index.append((template, _normalise(sentence.tokens[:-1]), sentence.opens_block))
+    vocabulary = frozenset(w for _, words, _ in index for w in words if w != _SLOT)
+    return index, vocabulary
+
+
+def suggest(toks: list[Token], opens_block: bool = False, limit: int = 3) -> list[str]:
+    """The `limit` templates closest to a sentence that matched no form (spec: Design principle 9).
+
+    Ranked by difflib.SequenceMatcher on the normalised word sequences; only ratios above
+    SUGGESTION_CUTOFF count. A template that starts with the sentence's first word (its verb, usually)
+    ranks 0.1 higher. Ties go to the template whose ending ('.' or ':') matches the sentence, then to
+    the earlier form in STATEMENT_FORMS. A sentence without a single word of the templates
+    (`Frobnicate the gizmo.`) gets no suggestions: any match would be a guess.
+    """
+    templates, vocabulary = _template_index()
+    words = _normalise(toks, vocabulary)
+    if all(w == _SLOT for w in words):
+        return []
+    scored = []
+    for order, (template, template_words, opens) in enumerate(templates):
+        ratio = difflib.SequenceMatcher(None, words, template_words, autojunk=False).ratio()
+        if ratio > SUGGESTION_CUTOFF:
+            bonus = 0.1 if words[0] != _SLOT and words[0] == template_words[0] else 0.0
+            scored.append((-(ratio + bonus), opens != opens_block, order, template))
+    return [template for *_, template in sorted(scored)[:limit]]
 
 
 def _op(cls: type, *fixed) -> Callable[[_Parser, _Cursor], A.Expr]:
