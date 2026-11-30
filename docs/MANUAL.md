@@ -13,9 +13,10 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
-This manual covers everything that works today (milestone **M1**). Features that are planned but
-not built yet are marked **coming in M2**, **M3** or **M4**, and their examples are shown in grey
-`text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
+This manual covers everything that works today: milestone **M1**, plus the parts of **M2** that
+have landed (sacks, chimneys, workshops and spans, `Unpack` and `Swap`, and recipes). Features
+that are planned but not built yet are marked **coming in M2**, **M3** or **M4**, and their examples
+are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
 an input is shown, it prints exactly the output shown.
 
 Contents:
@@ -23,11 +24,13 @@ Contents:
 1. [Quick start](#quick-start)
 2. [A 10-minute tour](#a-10-minute-tour)
 3. [How a program is built](#how-a-program-is-built)
-4. [Cheat sheet](#cheat-sheet)
-5. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
-6. [Errors and how to fix them](#errors-and-how-to-fix-them)
-7. [The gb command](#the-gb-command)
-8. [Coming later](#coming-later)
+4. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
+   [workshops](#workshops-priority-queues) and [spans](#spans-inclusive-ranges)
+5. [Recipes](#recipes)
+6. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
+7. [Errors and how to fix them](#errors-and-how-to-fix-them)
+8. [The gb command](#the-gb-command)
+9. [Coming later](#coming-later)
 
 ## Quick start
 
@@ -75,6 +78,12 @@ like a hand-written solution's. For 2025 day 7, `uv run gb run 2025 7 --example 
 part1: 21
 part2: 40
 ```
+
+### Run on PyPy
+
+For brute-force days, add `--pypy`: `uv run gb run 2026 1 --pypy` runs `day01.py` on PyPy 3.11
+instead of CPython. Install PyPy once with `uv python install pypy@3.11`; see
+[The gb command](#the-gb-command).
 
 ### Rerun on every save
 
@@ -406,6 +415,9 @@ Multiply n by 2.
 A list called xs holds 1, 2, 3.
 xs at 0 is now n.
 Increase xs at 1 by 5.
+Let m be 1.
+Swap n and m.
+Unpack (4, 5) into lo and hi.
 ```
 
 | Gingerbread | Python |
@@ -419,8 +431,11 @@ Increase xs at 1 by 5.
 | `Multiply n by 2.` | `n *= 2` |
 | `xs at 0 is now n.` | `xs[0] = n` |
 | `Increase xs at 1 by 5.` | `xs[1] += 5` |
+| `Swap n and m.` | `n, m = m, n` |
+| `Unpack (4, 5) into lo and hi.` | `lo, hi = (4, 5)` |
 
-`Unpack pair into a and b.` and `Swap a and b.` come in M2.
+`Unpack` takes a list or tuple with exactly as many items as names: `Unpack the words of line into
+a, b and c.`
 
 ### Maths
 
@@ -664,8 +679,222 @@ For each c and n in letters:
 * `Put`, `Remove`, `Count` and `For each k and v in` depend on what a name is. `gb` knows it from
   the sentence that created the name (`A stocking called …`, `… as a tally`, a list literal). If it
   can't tell, it asks you: see [Errors](#errors-and-how-to-fix-them).
-* Sacks (stacks), chimneys (queues), workshops (priority queues) and spans come in M2; garlands,
+* Sacks (stacks), chimneys (queues), workshops (priority queues) and spans follow below. Garlands,
   families (union-find) and maps of roads come in M4.
+
+
+### Front and back
+
+Sacks, chimneys and workshops call their two ends `front` and `back`. `Put X into NAME.` always adds
+at the back. `Take X from NAME.` takes from the kind's **natural end**: the back of a sack, the
+front of a chimney, the most urgent item of a workshop. The other end is spelled out: `Take X from
+the front of NAME.`, `Take X from the back of NAME.`, `Put X at the front of NAME.` `Take` creates
+the name `X` (or gives it a new value).
+
+### Sacks (stacks)
+
+A sack is a pile: the last thing put in is the first taken out. In Python it is a plain `list`.
+
+```gingerbread
+A sack called s holds 1, 2.
+A sack called empty-sack.
+Put 3 into s.
+Let peek be the top of s.
+Take x from s.
+Take y from the front of s.
+Let pile be [4, 5] as a sack.
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A sack called s holds 1, 2.` | `s = [1, 2]` |
+| `A sack called empty-sack.` | `empty_sack = []` |
+| `Put 3 into s.` | `s.append(3)` |
+| `the top of s` | `s[-1]` |
+| `Take x from s.` | `x = s.pop()` |
+| `Take y from the front of s.` | `y = s.pop(0)` |
+| `[4, 5] as a sack` | `list([4, 5])` |
+
+* `the top of s` reads the item that `Take` would take, without taking it.
+* A sack only grows at the back: `Put X at the front of s.` is an error that suggests a chimney.
+
+### Chimneys (queues)
+
+A chimney is a queue with two open ends: things go in at the back and come out at the front. In
+Python it is a `collections.deque`, so both ends are fast. It is the queue for a breadth-first search.
+
+```gingerbread
+A chimney called q holds 1, 2.
+A chimney called empty-queue.
+Put 3 into q.
+Put 0 at the front of q.
+Take x from q.
+Take y from the back of q.
+Let line-up be [4, 5] as a chimney.
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A chimney called q holds 1, 2.` | `q = deque([1, 2])` |
+| `A chimney called empty-queue.` | `empty_queue = deque()` |
+| `Put 3 into q.` | `q.append(3)` |
+| `Put 0 at the front of q.` | `q.appendleft(0)` |
+| `Take x from q.` | `x = q.popleft()` |
+| `Take y from the back of q.` | `y = q.pop()` |
+| `[4, 5] as a chimney` | `deque([4, 5])` |
+
+### Workshops (priority queues)
+
+A workshop hands out its most urgent item first: the one with the **lowest** priority number. In
+Python it is a `list` kept in order by `heapq`. Every item goes in with a priority.
+
+```gingerbread
+A workshop called w holds "c" with priority 3.
+A workshop called jobs holds "x", "y" with priority 1.
+A workshop called empty-shop.
+Put "a" into w with priority 1.
+Take job from w.
+Take task and urgency from w.
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A workshop called w holds "c" with priority 3.` | `w = [(3, next(TIE), "c")]` |
+| `A workshop called jobs holds "x", "y" with priority 1.` | `jobs = [(1, next(TIE), "x"), (1, next(TIE), "y")]` |
+| `A workshop called empty-shop.` | `empty_shop = []` |
+| `Put "a" into w with priority 1.` | `heapq.heappush(w, (1, next(TIE), "a"))` |
+| `Take job from w.` | `_, _, job = heapq.heappop(w)` |
+| `Take task and urgency from w.` | `urgency, _, task = heapq.heappop(w)` |
+
+* `Take X and P from w.` also gives you the priority the item went in with.
+* `TIE` is a counter that `gb` puts at the top of the file (`TIE = itertools.count()`). Items with
+  the same priority come out in the order they went in, and the items themselves are never
+  compared, so they can be anything.
+* `Put X into w.` without `with priority` is an error, and so are the front and back forms: a
+  workshop has only one end.
+
+A shortest path on a tiny weighted graph (Dijkstra's algorithm). Each input line is a road from one
+place to another, with its length:
+
+```gingerbread
+The elves unwrapped the gifts as lines called edges.
+A ledger called best.
+best at "A" is now 0.
+A workshop called queue holds "A" with priority 0.
+While queue is not empty:
+    Take place and cost from queue.
+    If cost is more than best at place:
+        Skip.
+    For each edge in edges:
+        Unpack the words of edge into here, there and weight.
+        If here is place:
+            Let new-cost be cost plus the number in weight.
+            If there is not in best or new-cost is less than best at there:
+                best at there is now new-cost.
+                Put there into queue with priority new-cost.
+
+Part one:
+    Santa receives a star for best at "D".
+
+Part two:
+    Santa receives a star for best at "C".
+```
+
+```input
+A B 1
+A C 4
+B C 2
+C D 1
+B D 5
+```
+
+```output
+part1: 4
+part2: 3
+```
+
+The shortest way from `A` to `D` is `A B C D` (1 + 2 + 1). A place can sit in the queue more than
+once; `If cost is more than best at place: Skip.` drops the stale copies. For searches on grids, the
+`Search` block (coming in M3) writes this loop for you.
+
+### Spans (inclusive ranges)
+
+A span is a range of whole numbers that includes both ends, like `3-5` in a puzzle input. In Python
+it is a tuple `(lo, hi)`.
+
+```gingerbread
+Let a be the span from 1 to 5.
+Let b be the span from 4 to 9.
+A span called whole holds 2, 8.
+Let inside be 3 is within a.
+Let n be the length of a.
+Let common be the overlap of a and b.
+Let apart be the overlap of a and the span from 7 to 9.
+Let tidy be [b, a, the span from 10 to 12] merged.
+Let s be (6, 7) as a span.
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the span from 1 to 5` | `(1, 5)` |
+| `A span called whole holds 2, 8.` | `whole = (2, 8)` |
+| `3 is within a` | `a[0] <= 3 <= a[1]` |
+| `the length of a` | `a[1] - a[0] + 1` |
+| `the overlap of a and b` | `overlap(a, b)` |
+| `[b, a, the span from 10 to 12] merged` | `merge_spans([b, a, (10, 12)])` |
+| `(6, 7) as a span` | `tuple((6, 7))` |
+
+* `the length of a` counts both ends: the span from 1 to 5 has length 5.
+* `the overlap of a and b` is the span both share, or `nothing` if they share no number. Here
+  `common` is `(4, 5)` and `apart` is `nothing`.
+* `spans merged` sorts a list of spans by their start and merges spans that share a number:
+  `(4, 9)`, `(1, 5)`, `(10, 12)` give `(1, 9)`, `(10, 12)`. Spans that only touch, like `(1, 3)` and
+  `(4, 6)`, stay separate.
+* `overlap` and `merge_spans` are small helpers that `gb` copies into the file when you use them.
+
+Fresh ingredient IDs (2025 day 5): the first block lists fresh ranges, the second the IDs to check.
+Part one counts the IDs inside some range; part two counts every ID the ranges cover.
+
+```gingerbread
+The elves unwrapped the gifts as blocks called sections.
+A list called ranges.
+For each line in sections at 0:
+    Unpack line split by "-" into lo and hi.
+    Put the span from the number in lo to the number in hi into ranges.
+Let ids be sections at 1 read as numbers.
+
+Part one:
+    0 is called fresh.
+    For each x in ids:
+        If any r in ranges where x is within r:
+            Increase fresh.
+    Santa receives a star for fresh.
+
+Part two:
+    Santa receives a star for the sum of the length of r for each r in ranges merged.
+```
+
+```input
+3-5
+10-14
+16-20
+12-18
+
+1
+5
+8
+11
+17
+32
+```
+
+```output
+part1: 3
+part2: 14
+```
+
+The ranges are split by `"-"` first because `the numbers in "3-5"` would read `-5` as a negative
+number.
 
 ### Values from collections
 
@@ -822,6 +1051,271 @@ Santa receives a star for the size of rows.
   Python would print it.
 * The answer sentence only works inside a part.
 
+## Recipes
+
+A **recipe** is a function. Write it at the top level of the file, outside the parts. It may come
+anywhere, before or after the parts that use it.
+
+### Defining and calling a recipe
+
+```gingerbread
+The elves unwrapped the gifts as number lines called reports.
+
+Part one:
+    Santa receives a star for the sum of spread of r for each r in reports.
+
+Part two:
+    Santa receives a star for the count of r in reports where spread of r is at most 3.
+
+To spread of levels:
+    Report the greatest of levels minus the least of levels.
+```
+
+```input
+1 2 3
+5 9
+10 8 9
+4 4 6 1
+```
+
+```output
+part1: 13
+part2: 2
+```
+
+* The header is `To WORDS PREP PARAM, PARAM and PARAM:`, where `PREP` is one of `from`, `with`,
+  `of`, `for` or `on`. The words before it are the recipe's name: `To count paths from place and
+  goal:` defines `count_paths(place, goal)`.
+* `Report X.` returns `X` from the recipe. `Report.` returns `nothing`. `Report` only works inside a
+  recipe; a part ends with `Santa receives a star for …`.
+* A call repeats the name and the preposition, then gives exactly as many values as the recipe has
+  parameters, separated by commas and a final `and`: `count paths from start and "out"`.
+* A call is a value, as above, or a sentence of its own: `Drain from pile.`
+
+`gb` puts the recipe inside every part that calls it, as a nested `def` right after the unpack line:
+
+```python
+def part1(lines):
+    reports = parse(lines)
+    # [L9] To spread of levels:
+    def spread(levels):
+        # [L10] Report the greatest of levels minus the least of levels.
+        return max(levels) - min(levels)
+
+    # [L4] Santa receives a star for the sum of spread of r for each r in reports.
+    return sum(spread(r) for r in reports)
+```
+
+A parameter may name its kind, so that kind-dependent sentences like `Take` and `Put` work on it:
+
+```gingerbread
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    Let pile be values as a sack.
+    Drain from pile.
+    Santa receives a star for the size of pile.
+
+To drain from pile as a sack:
+    While pile is not empty:
+        Take x from pile.
+        If x is 0:
+            Report.
+```
+
+```input
+1 0 2 3
+```
+
+```output
+part1: 1
+part2: None
+```
+
+`Drain from pile.` takes 3, 2 and 0 from the back, then stops. The recipe changes the sack that was
+passed in, like a Python function changes a list. Part two is missing, so it answers `None`.
+
+### What a recipe can see
+
+A recipe sees its parameters, the names it creates itself, and the shared setup (everything before
+`Part one:`). It does not see a part's names, because one recipe serves both parts: pass the value
+in instead.
+
+```gingerbread-error
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    Let limit be 5.
+    Santa receives a star for capped of 9.
+
+To capped of n:
+    Report the least of [n, limit].
+```
+
+```text
+day01.gb line 8: I don't know limit yet; create it first, e.g. 'Let limit be …'
+```
+
+Write `To capped of n and limit:` and call `capped of 9 and limit`. A recipe also cannot change a
+shared name. Change a copy and report it, and let the part store the result.
+
+```gingerbread-error
+The elves unwrapped the gifts as lines called rows.
+Let best be 0.
+
+Part one:
+    Bump with 5.
+    Santa receives a star for best.
+
+To bump with n:
+    best is now n.
+```
+
+```text
+day01.gb line 9: A recipe cannot change best, which belongs outside it; pass it in instead
+```
+
+### Remembering
+
+`, remembering` at the end of the header makes the recipe remember every answer it has given. When
+it is called again with the same values, it returns the answer without working it out again
+(Python's `@functools.cache`). That turns recursions that would take forever, like counting paths
+or 2024 day 11's stones, into instant ones.
+
+Counting the paths through a network of devices (2025 day 11). Each line names a device and the
+devices its outputs lead to:
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+A ledger called exits.
+For each row in rows:
+    Unpack row split by ": " into here and theres.
+    exits at here is now the words of theres.
+
+Part one:
+    Santa receives a star for count paths from "you" and "out".
+
+Part two:
+    Santa receives a star for count paths from "aaa" and "out".
+
+To count paths from place and goal, remembering:
+    If place is goal:
+        Report 1.
+    Report the sum of count paths from next and goal for each next in exits at place.
+```
+
+```input
+aaa: you hhh
+you: bbb ccc
+bbb: ddd eee
+ccc: ddd eee fff
+ddd: ggg
+eee: out
+fff: out
+ggg: out
+hhh: ccc fff iii
+iii: out
+```
+
+```output
+part1: 5
+part2: 10
+```
+
+The recipe reads `exits` from the shared setup, and calls itself. In Python:
+
+```python
+    # [L13] To count paths from place and goal, remembering:
+    @functools.cache
+    def count_paths(place, goal):
+        # [L14] If place is goal:
+        if place == goal:
+            # [L15] Report 1.
+            return 1
+        # [L16] Report the sum of count paths from next and goal for each next in exits at place.
+        return sum(count_paths(freeze(next_), goal) for next_ in exits[place])
+```
+
+The cache starts empty each time a part runs, so answers for the example and the real input never
+mix.
+
+### Frozen values
+
+Python can only remember answers for values that cannot change. So `gb` **freezes** every value it
+passes to a remembering recipe, unless it can see that the value is a number, a text or `yes`/`no`:
+
+| A value that is | arrives as |
+| -- | -- |
+| a list or a sack | a tuple |
+| a floorplan | a tuple of tuples |
+| a stocking | a frozenset |
+| a ledger or a tally | a frozenset of (key, value) pairs |
+| a number, text, `yes`/`no`, a place | itself |
+
+That is what `freeze(next_)` above does (`gb` cannot tell that `next` is always a text, and freezing a
+text changes nothing). Inside the recipe you can read a frozen value but not change it. To change
+it, copy it first:
+
+```gingerbread
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    Santa receives a star for padded best of values.
+
+To padded best of xs, remembering:
+    Let mine be xs as a list.
+    Put 0 into mine.
+    Report the greatest of mine.
+```
+
+```python
+    return padded_best(freeze(values))
+```
+
+A ledger arrives as pairs, so `at KEY` no longer works on it inside the recipe. Pass the value you
+need instead of the whole ledger.
+
+### Watch out: the last value of a call
+
+The values of a call stop at a comparison, at `and`/`or` between conditions, at `for each` and at
+`where`. So `If safe of levels and done:` means `safe(levels) and done`. But the **last** value takes
+as much arithmetic as it can, so a `plus` after a call belongs to its last value:
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    Let wrong be mix of 2 and 3 plus mix of 4 and 5.
+    Santa receives a star for wrong.
+
+Part two:
+    Let left-mix be mix of 2 and 3.
+    Let right-mix be mix of 4 and 5.
+    Santa receives a star for left-mix plus right-mix.
+
+To mix of a and b:
+    Report a times b.
+```
+
+```input
+x
+```
+
+```output
+part1: 46
+part2: 26
+```
+
+Part one passes `3 plus mix of 4 and 5` as the second value:
+
+```python
+    wrong = mix(2, 3 + mix(4, 5))
+```
+
+Give each call its own `Let` first, as part two does, or put the call in parentheses:
+`(mix of 2 and 3) plus mix of 4 and 5` is `mix(2, 3) + mix(4, 5)`. Only the last call of a line may
+go without them.
+
 ## Phrasebook: Python → Gingerbread
 
 | Python | Gingerbread |
@@ -857,9 +1351,16 @@ Santa receives a star for the size of rows.
 | `c.most_common(3)` | `the 3 most common in c` |
 | `print(a, b)` | `The elves whisper a, b.` |
 | `return answer` (in `part1`) | `Santa receives a star for answer.` |
-| `deque`, `appendleft`, `popleft` | a chimney (coming in M2) |
-| `heapq` | a workshop (coming in M2) |
-| `@functools.cache def f(...)` | a recipe `, remembering` (coming in M2) |
+| `xs.pop()`, `xs[-1]` (a stack) | `Take x from xs.`, `the top of xs` (xs a sack) |
+| `q = deque()` | `A chimney called q.` |
+| `q.append(x)`, `q.appendleft(x)` | `Put x into q.`, `Put x at the front of q.` |
+| `q.popleft()`, `q.pop()` | `Take x from q.`, `Take x from the back of q.` (q a chimney) |
+| `heapq.heappush(w, (c, x))` | `Put x into w with priority c.` (w a workshop) |
+| `c, x = heapq.heappop(w)` | `Take x and c from w.` |
+| `lo <= x <= hi` for a range | `x is within s` (s a span) |
+| `def f(a, b): ... return v` | `To f of a and b:` … `Report v.` |
+| `@functools.cache def f(a, b)` | `To f of a and b, remembering:` |
+| `a, b = pair`, `a, b = b, a` | `Unpack pair into a and b.`, `Swap a and b.` |
 | `re.match(r"(\d+)-(\d+)", s)` | `If s matches "{a}-{b}":` (coming in M2) |
 | BFS / Dijkstra over a grid | `Search` (coming in M3) |
 | `itertools.combinations(xs, 2)` | `For every pair a and b in xs:` (coming in M4) |
@@ -1047,31 +1548,33 @@ folder like `2026/day01`.
 | `uv run gb run 2026 1 --trace` | on a crash, also show the full Python traceback |
 | `uv run gb check 2026 1` | parse and check only, print errors and warnings |
 | `uv run gb show 2026 1` | print the generated Python without writing it |
+| `uv run gb run 2026 1 --pypy` | the same on PyPy 3.11 instead of CPython |
 | `uv run gb watch 2026 1 --example 1` | rebuild and rerun on every save |
+| `uv run gb watch 2026 1 --pypy` | rebuild and rerun on every save, on PyPy 3.11 |
 
-`gb run` runs `day01.py` with the project's Python, in the day folder. Running with PyPy
-(`--pypy`) comes in M4. Generated files only need Python 3.11 or newer.
+`gb run` runs `day01.py` with the project's Python, in the day folder. Generated files only need
+Python 3.11 or newer.
+
+`gb run --pypy` (and `gb watch --pypy`) runs `dayNN.py` on PyPy 3.11 instead of CPython, via
+`uv run --no-project --python pypy@3.11 dayNN.py <inputfile>` in the day folder. Use it for
+brute-force days. Crashes are still reported as the `.gb` line that caused them.
+
+`gb` never installs PyPy itself: if uv has no PyPy 3.11, `gb run --pypy` stops with an error.
+Install it once with `uv python install pypy@3.11`.
 
 ## Coming later
 
 These are planned and described in `docs/SPEC.md`. Until they land, `gb` stops with a "comes in M…"
 error, and the examples here are not tested.
 
-**M2 — collections, recipes, patterns.** Sacks (stacks), chimneys (queues), workshops (priority
-queues) and spans; `Take`; `Unpack` and `Swap`; recipes (functions), with `, remembering` for
-memoization; string patterns; "Did you mean" suggestions for unknown sentences.
+**M2 — string patterns.** `If s matches "{a}-{b}":`, `Read s as "…".` and
+`every match of "mul({a},{b})" in s`.
 
 ```text
-A chimney called queue holds start.
-Take place from queue.
-Unpack pair into a and b.
 If line matches "{name}: {low}-{high}":
     Put the span from low to high into spans.
-
-To count paths from place and goal, remembering:
-    If place is goal:
-        Report 1.
-    Report the sum of count paths from next and goal for each next in the roads from place in tunnels.
+Read line as "{x},{y}".
+Let pairs be every match of "mul({a},{b})" in memory.
 ```
 
 **M3 — grids and search.** Directions (`north`, `east`, …), `P moved D`, `D turned left`, the
@@ -1097,4 +1600,4 @@ Part one:
 **M4 — remaining algorithms.** Garlands (rotating lists), families (union-find), maps of roads
 (graphs) with topological order; `For every pair a and b in xs:` and other combinatoric loops;
 `Repeat until grid stops changing:`; `Repeat 1000000000 times, skipping cycles in grid:`; binary
-search; polygon area; running with PyPy.
+search; polygon area.
