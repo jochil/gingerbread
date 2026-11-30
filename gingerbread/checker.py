@@ -1066,8 +1066,19 @@ class _Checker:
                 )
             case ast.BinOp(op="add", left=ast.Direction()) | ast.BinOp(op="add", right=ast.Direction()):
                 raise _error(expr.line, "Use 'P moved D' to move a place; 'plus' would join the tuples")
+            case ast.BinOp(op="add" | "sub" as op) if self._is_span(expr.left) or self._is_span(expr.right):
+                word = "plus" if op == "add" else "minus"
+                if isinstance(expr.left, ast.SpanRange):  # `the span from A to B plus N` ends early
+                    hint = f"Put the end in parentheses: the span from A to (B {word} N)"
+                else:
+                    hint = f"Build a new span instead: the span from A to (B {word} N)"
+                raise _error(expr.line, f"'{word}' does not work on a span. {hint}")
             case _:
                 self._child_exprs(expr)
+
+    def _is_span(self, expr: ast.Expr) -> bool:
+        """A span operand: `the span from A to B` itself, or anything whose kind is span."""
+        return self._expr_kind(expr) is ast.Kind.SPAN
 
     def _call(self, call: ast.Call) -> None:
         recipe = self.recipes.get(call.recipe)
