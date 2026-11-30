@@ -314,7 +314,8 @@ def test_shared_names_in_definition_order():
 
 def test_search_scope_and_no_outer_assignment():
     space = n("grid", 10)
-    search = ast.Search(space, ast.GoalKind.EVERY_REACHABLE, "seen", **at(10))
+    start = (ast.SearchStart((ast.Tuple((i(0, 11), i(0, 11)), **at(11)),), **at(11)),)
+    search = ast.Search(space, ast.GoalKind.EVERY_REACHABLE, "seen", starts=start, **at(10))
     checked = check(program([unwrap("grid", ast.Format.FLOORPLAN)], [part(1, search, line=5)]))
     assert checked.kinds[("part1/search:seen", "place")] is Kind.UNKNOWN
     assert checked.kinds[("part1", "seen")] is Kind.LEDGER
@@ -323,6 +324,7 @@ def test_search_scope_and_no_outer_assignment():
         space,
         ast.GoalKind.SHORTEST,
         "way",
+        starts=(ast.SearchStart((i(0, 11),), **at(11)),),
         next_states=ast.SearchNextStates((now("grid", i(0), 12),), **at(11)),
         **at(10),
     )

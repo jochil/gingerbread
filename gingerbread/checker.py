@@ -56,6 +56,16 @@ REFERENCE_FIELDS: dict[type, str] = {
 #: kinds `Take` works on (the garland's Take comes in M4; the emitter says so)
 TAKE_KINDS = frozenset({ast.Kind.SACK, ast.Kind.CHIMNEY, ast.Kind.WORKSHOP, ast.Kind.GARLAND})
 
+#: suffixes of the emitter's internal names for a search called NAME (`NAME_best`, `NAME_queue`, …);
+#: a user name may not take one of them in the same function (spec: Search -> Hygiene)
+SEARCH_INTERNALS = (
+    "starts", "seen", "queue", "state", "steps", "next", "best", "heap", "cost", "new", "parent", "path",
+    "ways", "next_states", "step_cost", "allowed", "is_goal", "guess",
+)  # fmt: skip
+
+#: goal kinds that stop at a goal (BFS, Dijkstra, A*) and those that do not loop to a goal
+GOAL_WAYS = (ast.GoalKind.SHORTEST, ast.GoalKind.CHEAPEST)
+
 FOLDER_YEAR = re.compile(r"\d{4}")
 FOLDER_DAY = re.compile(r"day(\d{1,2})")
 
@@ -84,6 +94,61 @@ def python_name(name: str, reserved: frozenset[str] | None = None) -> str:
     if py in (reserved_names() if reserved is None else reserved):
         py += "_"
     return py
+
+
+# --- search helpers (shared with the emitter) -------------------------------------------------------
+
+
+def expand_shortest_way(node: ast.ShortestWay) -> ast.Search:
+    """The long form of `The shortest way through G from P to Q[, avoiding "#"], is called NAME.`
+
+    A Search of G for the shortest way with the grid defaults, `Starting from P.`, `Avoiding "#".` and
+    `Stop when place is Q.` The sub-sentences carry the short form's line and an empty sentence, so the
+    emitter writes no comment for them (the short form's own comment stands for all of them).
+    """
+    sub = {"line": node.line, "sentence": ""}
+    expr = {"line": node.line, "sentence": node.sentence}
+    return ast.Search(
+        node.grid,
+        ast.GoalKind.SHORTEST,
+        node.name,
+        starts=(ast.SearchStart((node.start,), **sub),),
+        avoiding=None if node.avoiding is None else ast.SearchAvoiding(node.avoiding, **sub),
+        stop_when=ast.SearchStopWhen(ast.BinOp("eq", ast.Name("place", **expr), node.goal, **expr), **sub),
+        line=node.line,
+        sentence=node.sentence,
+    )
+
+
+def search_fields(node: ast.Search) -> tuple[str, ...]:
+    """The state's fields: `A state is …`, else `state`, or `place` with the grid default.
+
+    Without `The next states are:` the checker only accepts a floorplan (the grid default), so this
+    needs no kinds.
+    """
+    if node.state is not None:
+        return node.state.fields
+    return ("state",) if node.next_states is not None else ("place",)
+
+
+def avoiding_field(fields: tuple[str, ...]) -> str | None:
+    """The field `Avoiding "#".` looks at: `place`, or the only field; None if there is none."""
+    if "place" in fields:
+        return "place"
+    return fields[0] if len(fields) == 1 else None
+
+
+def _field_list(fields: tuple[str, ...]) -> str:
+    return fields[0] if len(fields) == 1 else ", ".join(fields[:-1]) + " and " + fields[-1]
+
+
+def _mentions(expr: ast.Expr, names: Iterable[str]) -> str | None:
+    """The first of `names` that `expr` reads as a plain name, else None."""
+    wanted = set(names)
+    for node in ast.walk(expr):
+        if isinstance(node, ast.Name) and node.name in wanted:
+            return node.name
+    return None
 
 
 # --- header vs. folder ------------------------------------------------------------------------------
@@ -115,6 +180,8 @@ class _Frame:
     role: str  # "shared" | "part" | "recipe" | "search"
     env: dict[str, ast.Kind] = field(default_factory=dict)
     loop_depth: int = 0
+    fields: tuple[str, ...] = ()  # a search scope: the state's fields (for `Go to`)
+    paths: set[str] = field(default_factory=set)  # search results here that remember their path
 
 
 def _error(line: int, message: str) -> GingerbreadError:
@@ -158,6 +225,8 @@ class _Checker:
         self.recipe_of_python_name = {py: name for name, py in self.recipe_python_names.items()}
         self.shared_reads: dict[str, set[str]] = {}  # recipe name -> shared names its body reads
         self.shared_calls: list[tuple[ast.Call, frozenset[str]]] = []  # calls in parse() + names bound then
+        self.bind_lines: dict[tuple[str, str], int] = {}  # first line that binds each (scope, name)
+        self.searches: list[tuple[str, ast.Search]] = []  # (function scope, search), for name hygiene
 
     # --- driver -------------------------------------------------------------------------------------
 
@@ -183,6 +252,7 @@ class _Checker:
             self._close()
         self.frames = []
         self._check_shared_calls()
+        self._check_search_names()
         return ast.CheckedProgram(
             program=self.program,
             kinds=self.kinds,
@@ -230,6 +300,31 @@ class _Checker:
                         call.line,
                         f"The recipe '{name}' reads {missing[0]}, which the shared setup only makes later; "
                         f"move this sentence below the one that makes {missing[0]}",
+                    )
+
+    def _check_search_names(self) -> None:
+        """No user name may equal an internal name (`heat_best`, …) of a search in the same function.
+
+        The function's names are its own, those of its searches' nested functions, the shared names
+        it unpacks (or reads through a closure) and the recipe names.
+        """
+        for function, search in self.searches:
+            prefix = self.python_names[(function, search.name)]
+            internals = {f"{prefix}_{suffix}": suffix for suffix in SEARCH_INTERNALS}
+            users: list[tuple[str, str, int]] = []  # (raw name, Python name, line)
+            for (scope, name), py in self.python_names.items():
+                if scope == function or scope.startswith(function + "/search:"):
+                    users.append((name, py, self.bind_lines.get((scope, name), search.line)))
+                elif scope == ast.SHARED_SCOPE and function != ast.SHARED_SCOPE and name in self.shared_names:
+                    users.append((name, py, self.bind_lines.get((scope, name), search.line)))
+            for recipe in self.program.recipes:
+                users.append((recipe.name, self.recipe_python_names[recipe.name], recipe.line))
+            for name, py, line in users:
+                if py in internals:
+                    raise _error(
+                        line,
+                        f"{name} would clash with {py}, which the search {search.name} uses inside; "
+                        "pick another name",
                     )
 
     def _recipe_calls(self) -> dict[str, list[str]]:
@@ -320,6 +415,8 @@ class _Checker:
                 raise _error(line or self._line, message)
             self.python_names[key] = py
             self.kinds[key] = kind
+            self.bind_lines[key] = line or self._line
+        frame.paths.discard(name)
         if frame.role == "shared" and export and name not in self.shared_names:
             self.shared_names.append(name)
         frame.env[name] = kind
@@ -512,8 +609,17 @@ class _Checker:
             self._assign(name, UNKNOWN, stmt.line)
 
     def _stmt_ShortestWay(self, stmt: ast.ShortestWay) -> None:
-        self._child_exprs(stmt)
-        self._assign(stmt.name, UNKNOWN, stmt.line)
+        """The short form is checked as its long form (`expand_shortest_way`)."""
+        self._expr(stmt.grid)
+        if self._expr_kind(stmt.grid) is not ast.Kind.FLOORPLAN:
+            raise _error(stmt.line, "'The shortest way through …' needs a floorplan, e.g. 'unwrapped … as a floorplan'")
+        if _mentions(stmt.goal, ["place"]):
+            raise _error(
+                stmt.line,
+                "In the short form the state is called place, so the goal cannot use a name called place; "
+                "rename it, or write the full Search block",
+            )
+        self._stmt_Search(expand_shortest_way(stmt))
 
     def _stmt_Answer(self, stmt: ast.Answer) -> None:
         if self.frame.role != "part":
@@ -592,13 +698,12 @@ class _Checker:
         for start in stmt.starts:
             for value in start.values:
                 self._expr(value)
-        if stmt.state is not None:
-            fields = stmt.state.fields
-        elif stmt.next_states is None and self._expr_kind(stmt.space) is ast.Kind.FLOORPLAN:
-            fields = ("place",)  # grid default
-        else:
-            fields = ("state",)
+        fields = self._search_rules(stmt)
+        function = self._function_scope()
+        if any(scope == function and other.name == stmt.name for scope, other in self.searches):
+            raise _error(stmt.line, f"There is already a search called {stmt.name} here; give this one another name")
         frame = self._open(ast.search_scope(self.frame.scope, stmt.name), "search")
+        frame.fields = fields
         for name in fields:
             self._bind(name, UNKNOWN)
         fields_only = dict(frame.env)
@@ -608,17 +713,119 @@ class _Checker:
             frame.env = dict(fields_only)
         for sub in (stmt.cost, stmt.only_where, stmt.stop_when, stmt.guess):
             if sub is not None:
+                self._line = sub.line
                 self._child_exprs(sub)
         self._close()
+        self._line = stmt.line
         result = ast.Kind.LEDGER if stmt.goal is ast.GoalKind.EVERY_REACHABLE else UNKNOWN
         self._assign(stmt.name, result, stmt.line)
+        self.searches.append((function, stmt))
+        if stmt.remember_path is not None:
+            self.frame.paths.add(stmt.name)
+
+    def _search_rules(self, stmt: ast.Search) -> tuple[str, ...]:
+        """The search's fields, after checking the rules of the Search block (spec: Search -> Rules)."""
+        goal = stmt.goal
+        floorplan = self._expr_kind(stmt.space) is ast.Kind.FLOORPLAN
+        fields = search_fields(stmt)
+        if len(set(fields)) != len(fields):
+            raise _error(stmt.state.line, "A state cannot have two fields with the same name")
+        if not stmt.starts:
+            raise _error(stmt.line, "A search needs at least one 'Starting from …' line")
+        if stmt.next_states is None:
+            if not floorplan:
+                raise _error(
+                    stmt.line,
+                    "Tell me how to move: add 'The next states are:' with 'Go to …' lines "
+                    "(only a floorplan has default moves to its neighbors)",
+                )
+            if len(fields) != 1:
+                raise _error(
+                    stmt.state.line,
+                    f"A state with several fields ({_field_list(fields)}) needs 'The next states are:'; "
+                    "the default moves of a floorplan only know one place",
+                )
+        count = f"{len(fields)} field{'s' if len(fields) != 1 else ''} ({_field_list(fields)})"
+        for start in stmt.starts:
+            if len(start.values) != len(fields):
+                raise _error(
+                    start.line,
+                    f"The state has {count}, but 'Starting from' gives {len(start.values)} value"
+                    f"{'s' if len(start.values) != 1 else ''}",
+                )
+        if stmt.next_states is not None:
+            for node in ast.walk(stmt.next_states):
+                if isinstance(node, ast.GoTo) and len(node.values) != len(fields):
+                    raise _error(
+                        node.line,
+                        f"The state has {count}, but 'Go to' gives {len(node.values)} value"
+                        f"{'s' if len(node.values) != 1 else ''}",
+                    )
+        if stmt.avoiding is not None:
+            if not floorplan:
+                raise _error(
+                    stmt.avoiding.line,
+                    "'Avoiding' only works when searching a floorplan; use 'Only where …' instead",
+                )
+            if avoiding_field(fields) is None:
+                raise _error(
+                    stmt.avoiding.line,
+                    f"'Avoiding' looks at the field place, but the state has {_field_list(fields)}; "
+                    "call one field place or use 'Only where not … shows … at …'",
+                )
+        if stmt.next_states is None or stmt.avoiding is not None:  # SPACE is read inside the nested functions
+            hidden = _mentions(stmt.space, fields)
+            if hidden is not None:
+                raise _error(stmt.line, f"The field {hidden} hides the {hidden} being searched; rename the field")
+        if stmt.guess is not None and not (
+            goal is ast.GoalKind.CHEAPEST or (goal is ast.GoalKind.SHORTEST and stmt.cost is not None)
+        ):
+            raise _error(
+                stmt.guess.line,
+                "'Guessing by' only works for the cheapest way (or the shortest way with 'Every step costs')",
+            )
+        if goal not in GOAL_WAYS:
+            for sub, words in ((stmt.cost, "Every step costs"), (stmt.remember_path, "Remembering the path")):
+                if sub is not None:
+                    raise _error(sub.line, f"'{words}' only works for the shortest or the cheapest way, not {goal}")
+        if goal is ast.GoalKind.EVERY_REACHABLE and stmt.stop_when is not None:
+            raise _error(
+                stmt.stop_when.line, "'every reachable state' visits everything and has no goal; drop 'Stop when'"
+            )
+        if goal is ast.GoalKind.EVERY_WAY and stmt.stop_when is None:
+            raise _error(stmt.line, "'every way' counts the ways to a goal; add 'Stop when …'")
+        if stmt.remember_path is not None and stmt.stop_when is None:
+            raise _error(stmt.remember_path.line, "'Remembering the path' needs a goal; add 'Stop when …'")
+        return fields
+
+    def _stmt_GoTo(self, stmt: ast.GoTo) -> None:
+        if self.frame.role != "search":
+            raise _error(stmt.line, "'Go to …' only belongs inside 'The next states are:' of a search")
+        self._child_exprs(stmt)
+
+    def _path_of(self, expr: ast.PathOf) -> None:
+        """`the path of NAME`: NAME is a search with `Remembering the path.` in this function."""
+        self._ref(expr.name, expr.line)
+        index, _ = self._lookup(expr.name)
+        if expr.name not in self.frames[index].paths:
+            raise _error(
+                expr.line,
+                f"'the path of {expr.name}' needs a search called {expr.name} with 'Remembering the path.'",
+            )
+        if index == 0 and self._function_scope() != ast.SHARED_SCOPE:
+            raise _error(
+                expr.line,
+                f"The path of {expr.name} is only kept in the shared setup; move the search into this part",
+            )
 
     # --- expressions --------------------------------------------------------------------------------
 
     def _expr(self, expr: ast.Expr) -> None:
         match expr:
-            case ast.Name(name=name) | ast.PathOf(name=name):
+            case ast.Name(name=name):
                 self._ref(name, expr.line)
+            case ast.PathOf():
+                self._path_of(expr)
             case ast.Generator():
                 self._expr(expr.iterable)
                 with self._temporary(expr.names):
