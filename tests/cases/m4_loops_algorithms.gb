@@ -1,0 +1,39 @@
+The elves unwrapped the gifts as number lines called rows.
+
+Part one:
+    Let xs be the first of rows.
+    Let total-pairs be 0.
+    For every pair a and b in xs:
+        Increase total-pairs by a times b.
+    For every group g of 3 in xs:
+        The elves whisper g.
+    Let orders be 0.
+    For every order o of [1, 2, 3]:
+        Increase orders.
+    For every choice c of 2 from ["+", "*"]:
+        The elves whisper c joined by "".
+    For every choice a from [1, 2] and b from ["x", "y"]:
+        The elves whisper a, b.
+    For every window w of 3 in xs:
+        The elves whisper the sum of w.
+    The elves whisper total-pairs, orders.
+    Let n be 100.
+    Repeat until n stops changing:
+        If n is less than 10:
+            Skip.
+        Let n be n divided by 2.
+    The elves whisper n.
+    A list called stones holds 1.
+    Repeat until stones stops changing:
+        If the size of stones is less than 4:
+            Put the size of stones into stones.
+    The elves whisper stones.
+    Let pts be [(0, 0), (0, 4), (2, 4), (2, 2), (4, 2), (4, 0)].
+    The elves whisper the area of polygon pts, the inner points of polygon pts.
+    Santa receives a star for the smallest k from 1 to 1000 where k times k is at least 2000.
+
+Part two:
+    Let state be 0.
+    Repeat 1000000000 times, skipping cycles in state:
+        Let state be (state times 3 plus 1) modulo 7.
+    Santa receives a star for state.

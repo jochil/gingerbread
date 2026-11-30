@@ -48,8 +48,6 @@ REFERENCE_FIELDS: dict[type, str] = {
     ast.Count: "target",
     ast.AddTo: "target",
     ast.Show: "name",
-    ast.RepeatUntilStable: "name",
-    ast.RepeatSkippingCycles: "name",
 }
 
 #: kinds `Take` works on
@@ -71,6 +69,11 @@ SEARCH_INTERNALS = (
     "starts", "seen", "queue", "state", "steps", "next", "best", "heap", "cost", "new", "parent", "path",
     "ways", "next_states", "step_cost", "allowed", "is_goal", "guess",
 )  # fmt: skip
+
+#: suffixes of the emitter's internal names for `Repeat until NAME stops changing:` (fixpoint) and
+#: `Repeat N times, skipping cycles in NAME:` (cycle skip), e.g. `grid_before`, `grid_seen`
+FIXPOINT_INTERNALS = ("before",)
+CYCLE_INTERNALS = ("seen", "i", "key", "cycle")
 
 #: goal kinds that stop at a goal (BFS, Dijkstra, A*) and those that do not loop to a goal
 GOAL_WAYS = (ast.GoalKind.SHORTEST, ast.GoalKind.CHEAPEST)
@@ -197,6 +200,7 @@ class _Frame:
     env: dict[str, ast.Kind] = field(default_factory=dict)
     loop_depth: int = 0
     fields: tuple[str, ...] = ()  # a search scope: the state's fields (for `Go to`)
+    state_loops: list[str] = field(default_factory=list)  # names of the fixpoint/cycle-skip loops we are in
     paths: set[str] = field(default_factory=set)  # search results here that remember their path
 
 
@@ -265,6 +269,7 @@ class _Checker:
         self.shared_calls: list[tuple[ast.Call, frozenset[str]]] = []  # calls in parse() + names bound then
         self.bind_lines: dict[tuple[str, str], int] = {}  # first line that binds each (scope, name)
         self.searches: list[tuple[str, ast.Search]] = []  # (function scope, search), for name hygiene
+        self.state_loops: list[tuple[str, ast.Stmt]] = []  # (function scope, fixpoint/cycle skip), likewise
 
     # --- driver -------------------------------------------------------------------------------------
 
@@ -290,7 +295,7 @@ class _Checker:
             self._close()
         self.frames = []
         self._check_shared_calls()
-        self._check_search_names()
+        self._check_internal_names()
         return ast.CheckedProgram(
             program=self.program,
             kinds=self.kinds,
@@ -340,30 +345,41 @@ class _Checker:
                         f"move this sentence below the one that makes {missing[0]}",
                     )
 
-    def _check_search_names(self) -> None:
-        """No user name may equal an internal name (`heat_best`, …) of a search in the same function.
+    def _check_internal_names(self) -> None:
+        """No user name may equal an internal name of a search (`heat_best`, …) or of a fixpoint or
+        cycle-skip loop (`grid_before`, `grid_seen`, …) in the same function, and a search and such a
+        loop may not share one.
 
         The function's names are its own, those of its searches' nested functions, the shared names
         it unpacks (or reads through a closure) and the recipe names.
         """
+        owners: list[tuple[str, str, int, dict[str, str]]] = []  # (function, owner text, line, internals)
         for function, search in self.searches:
             prefix = self.python_names[(function, search.name)]
             internals = {f"{prefix}_{suffix}": suffix for suffix in SEARCH_INTERNALS}
+            owners.append((function, f"the search {search.name}", search.line, internals))
+        for function, loop in self.state_loops:
+            prefix = python_name(loop.name, self.reserved)
+            suffixes = FIXPOINT_INTERNALS if isinstance(loop, ast.RepeatUntilStable) else CYCLE_INTERNALS
+            internals = {f"{prefix}_{suffix}": suffix for suffix in suffixes}
+            owners.append((function, f"the loop over the states of {loop.name}", loop.line, internals))
+        for k, (function, owner, line, internals) in enumerate(owners):
+            for other_function, other, _, other_internals in owners[:k]:
+                shared = sorted(set(internals) & set(other_internals))
+                if other_function == function and other != owner and shared:
+                    raise _error(line, f"{owner} and {other} would both use {shared[0]} inside; rename one")
             users: list[tuple[str, str, int]] = []  # (raw name, Python name, line)
             for (scope, name), py in self.python_names.items():
                 if scope == function or scope.startswith(function + "/search:"):
-                    users.append((name, py, self.bind_lines.get((scope, name), search.line)))
+                    users.append((name, py, self.bind_lines.get((scope, name), line)))
                 elif scope == ast.SHARED_SCOPE and function != ast.SHARED_SCOPE and name in self.shared_names:
-                    users.append((name, py, self.bind_lines.get((scope, name), search.line)))
+                    users.append((name, py, self.bind_lines.get((scope, name), line)))
             for recipe in self.program.recipes:
                 users.append((recipe.name, self.recipe_python_names[recipe.name], recipe.line))
-            for name, py, line in users:
+            for name, py, user_line in users:
                 if py in internals:
-                    raise _error(
-                        line,
-                        f"{name} would clash with {py}, which the search {search.name} uses inside; "
-                        "pick another name",
-                    )
+                    message = f"{name} would clash with {py}, which {owner} uses inside; pick another name"
+                    raise _error(user_line, message)
 
     def _recipe_calls(self) -> dict[str, list[str]]:
         """Per function scope (shared, parts): every recipe it nests, transitively, callees first."""
@@ -762,7 +778,25 @@ class _Checker:
     def _stmt_While(self, stmt: ast.While | ast.Repeat) -> None:
         self._loop(stmt, [])
 
-    _stmt_Repeat = _stmt_RepeatUntilStable = _stmt_RepeatSkippingCycles = _stmt_While
+    _stmt_Repeat = _stmt_While
+
+    def _stmt_RepeatUntilStable(self, stmt: ast.RepeatUntilStable | ast.RepeatSkippingCycles) -> None:
+        """Fixpoint and cycle skip: NAME must exist; the loop's internals are `NAME_`-prefixed."""
+        kind = self._ref(stmt.name, stmt.line)
+        if isinstance(stmt, ast.RepeatUntilStable) and kind is ast.Kind.FAMILY:
+            hint = f"repeat until the groups of {stmt.name} stop changing"
+            raise _error(stmt.line, f"A family cannot be compared with its earlier self; {hint}")
+        if stmt.name in self.frame.state_loops:
+            message = f"This loop is already inside a loop over the states of {stmt.name}; use another name"
+            raise _error(stmt.line, message)
+        self.state_loops.append((self._function_scope(), stmt))
+        self.frame.state_loops.append(stmt.name)
+        try:
+            self._loop(stmt, [])
+        finally:
+            self.frame.state_loops.pop()
+
+    _stmt_RepeatSkippingCycles = _stmt_RepeatUntilStable
 
     def _stmt_Search(self, stmt: ast.Search) -> None:
         self._expr(stmt.space)

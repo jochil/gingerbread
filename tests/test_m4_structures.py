@@ -198,7 +198,8 @@ Add a road from "a" to "b" to r.
 Add a road from "b" to "c" of length 5 both ways to r.
 Let places be the places of r.
 Let out be the roads from "b" in r.
-Santa receives a star for [places, out, the length of road from "c" to "b" in r, the length of road from "a" to "b" in r].
+Let return-trip be the length of road from "c" to "b" in r.
+Santa receives a star for [places, out, return-trip, the length of road from "a" to "b" in r].
 """
         )
     )

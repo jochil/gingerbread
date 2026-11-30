@@ -153,13 +153,7 @@ def _pystr(value: str) -> str:
 
 # --- what is not emitted yet ----------------------------------------------------------------------------
 
-MILESTONE = {
-    **dict.fromkeys(
-        "RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
-        "ForProduct ForWindows SmallestWhere PolygonArea PolygonInnerPoints".split(),
-        "M4",
-    ),
-}
+MILESTONE: dict[str, str] = {}  # AST class name -> the milestone that brings it (none left)
 
 KIND_MILESTONE: dict[Kind, str] = {}  # kinds whose verbs come in a later milestone (none left)
 
@@ -169,6 +163,9 @@ COLLECTIONS = (
 CREATABLE = (*COLLECTIONS, Kind.FAMILY, Kind.ROADS)
 KEYED = (Kind.LEDGER, Kind.TALLY)  # iterate with .items() for two names
 PAIRED = (*KEYED, Kind.ROADS)  # a map of roads also gives (place, roads from it) pairs
+#: kinds whose fixpoint snapshot is `.copy()` (spec: Loops over states); a map of roads and a family hold
+#: dicts inside, so they get `copy.deepcopy`, like unknown kinds
+SHALLOW_COPY = (Kind.LIST, Kind.SACK, Kind.CHIMNEY, Kind.GARLAND, Kind.WORKSHOP, Kind.STOCKING, Kind.LEDGER, Kind.TALLY)
 
 DIRECTION_HELPERS = {d: d.upper().replace("-", "_") for d in ast.DIRECTIONS}
 FOUR_DIRECTIONS = ["NORTH", "EAST", "SOUTH", "WEST"]
@@ -720,6 +717,83 @@ class _Emitter:
             self.loop("while True", node.body)
         else:
             self.loop(f"for _ in range({self.expr(node.count).text})", node.body)
+
+    # combinatoric loops (spec: Built-in algorithms -> Other algorithms)
+
+    def itertools_loop(self, names, func: str, args: list[str], body) -> None:
+        self.imports.add("import itertools")
+        targets = ", ".join(self.name(n) for n in names)
+        self.loop(f"for {targets} in itertools.{func}({', '.join(args)})", body)
+
+    def arg(self, expr: ast.Expr) -> str:
+        return _paren(self.expr(expr), COND)
+
+    def stmt_ForPairs(self, node: ast.ForPairs) -> None:
+        self.itertools_loop(node.names, "combinations", [self.arg(node.source), "2"], node.body)
+
+    def stmt_ForGroups(self, node: ast.ForGroups) -> None:
+        self.itertools_loop([node.name], "combinations", [self.arg(node.source), self.arg(node.size)], node.body)
+
+    def stmt_ForOrders(self, node: ast.ForOrders) -> None:
+        self.itertools_loop([node.name], "permutations", [self.arg(node.source)], node.body)
+
+    def stmt_ForChoices(self, node: ast.ForChoices) -> None:
+        args = [self.arg(node.source), f"repeat={self.arg(node.size)}"]
+        self.itertools_loop([node.name], "product", args, node.body)
+
+    def stmt_ForProduct(self, node: ast.ForProduct) -> None:
+        self.itertools_loop(node.names, "product", [self.arg(source) for source in node.sources], node.body)
+
+    def stmt_ForWindows(self, node: ast.ForWindows) -> None:
+        self.loop(f"for {self.name(node.name)} in {self.windows(node.source, node.size)}", node.body)
+
+    # loops over states (spec: Built-in algorithms -> Loops over states; the code MUST match)
+
+    def stmt_RepeatUntilStable(self, node: ast.RepeatUntilStable) -> None:
+        name = self.name(node.name, node.line)
+        self.w.line(f"{name}_before = None")
+        self.w.line(f"while {name} != {name}_before:")
+        with self.w.block():
+            self.w.line(f"{name}_before = {self.snapshot(node.name)}")
+            self.block(node.body)
+
+    def snapshot(self, name: str) -> str:
+        """A copy of NAME by kind: rows of a floorplan, `.copy()` of a collection, a value that is
+        always an int, string, bool or tuple as it is, and `copy.deepcopy` for anything else."""
+        kind, py = self.name_kind(name), self.name(name)
+        if kind == Kind.FLOORPLAN:
+            return f"[row[:] for row in {py}]"
+        if kind in SHALLOW_COPY:
+            return f"{py}.copy()"
+        if kind == Kind.SPAN or name in self.hashable_names(self.scope):
+            return py
+        self.imports.add("import copy")
+        return f"copy.deepcopy({py})"
+
+    def stmt_RepeatSkippingCycles(self, node: ast.RepeatSkippingCycles) -> None:
+        self.helpers.add("freeze")
+        p = self.name(node.name, node.line)
+        n = self.expr(node.count)
+        lines = [
+            f"{p}_seen = {{}}",
+            f"{p}_i = 0",
+            f"while {_binary('lt', Code(f'{p}_i'), n).text}:",
+            f"    {p}_key = freeze({p})",
+            f"    if {p}_seen is not None and {p}_key in {p}_seen:",
+            f"        {p}_cycle = {p}_i - {p}_seen[{p}_key]",
+            f"        {p}_i += ({_binary('sub', n, Code(f'{p}_i')).text}) // {p}_cycle * {p}_cycle",
+            f"        {p}_seen = None",
+            "        continue",
+            f"    if {p}_seen is not None:",
+            f"        {p}_seen[{p}_key] = {p}_i",
+            f"    {p}_i += 1",
+        ]
+        for text in lines[:3]:
+            self.w.line(text)
+        with self.w.block():
+            for text in lines[3:]:
+                self.w.line(text.removeprefix("    "))
+            self.block(node.body)
 
     def stmt_Stop(self, node: ast.Stop) -> None:
         self.w.line("break")
@@ -1335,12 +1409,32 @@ class _Emitter:
         return _binary("in", self.expr(operands[1]), self.expr(operands[0]))  # contains
 
     def expr_Windows(self, node: ast.Windows) -> Code:
-        source = _paren(self.expr(node.source), ATOM)
+        return Code(f"list({self.windows(node.source, node.size)})")
+
+    def windows(self, source_expr: ast.Expr, size_expr: ast.Expr) -> str:
+        """`zip(*(xs[k:] for k in range(3)))`, with `k_` etc. if the source already uses `k`."""
+        source = _paren(self.expr(source_expr), ATOM)
         var = "k"
         while keyword.iskeyword(var) or _mentions(source, var):
             var += "_"
-        size = _paren(self.expr(node.size), COND)
-        return Code(f"list(zip(*({source}[{var}:] for {var} in range({size}))))")
+        size = _paren(self.expr(size_expr), COND)
+        return f"zip(*({source}[{var}:] for {var} in range({size})))"
+
+    # other algorithms
+
+    def expr_SmallestWhere(self, node: ast.SmallestWhere) -> Code:
+        """`smallest_where(lo, hi, lambda n: COND)`: a binary search for the first n where COND holds."""
+        self.helpers.add("smallest_where")
+        test = f"lambda {self.name(node.name, node.line)}: {self.expr(node.cond).text}"
+        return Code(f"smallest_where({self.arg(node.low)}, {self.arg(node.high)}, {test})")
+
+    def expr_PolygonArea(self, node: ast.PolygonArea) -> Code:
+        self.helpers.add("polygon_area")
+        return self.call("polygon_area", node.points)
+
+    def expr_PolygonInnerPoints(self, node: ast.PolygonInnerPoints) -> Code:
+        self.helpers.add("inner_points")
+        return self.call("inner_points", node.points)
 
     def keyed(self, node: ast.Node, operand: ast.Expr, what: str, kinds) -> None:
         kind = self.expr_kind(operand)

@@ -396,17 +396,11 @@ def test_invalid_verb_for_kind_names_line_and_kind(statements, words):
 # --- not emitted yet: clear errors, never silent output -----------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("statement", "milestone"),
-    [
-        (st(A.ForPairs, ("a", "b"), n("rows"), (), line=5), "M4"),
-    ],
-)
-def test_later_milestones_raise_a_clear_error(statement, milestone):
-    with pytest.raises(GingerbreadError) as info:
-        emitted(statement)
-    assert info.value.line == 5
-    assert milestone in info.value.message
+def test_nothing_is_left_for_a_later_milestone():
+    """M4 built the last forms; `_not_yet` still gives a clear error for a class without a method."""
+    assert E.MILESTONE == {} and E.KIND_MILESTONE == {}
+    error = E._not_yet(st(A.ForPairs, ("a", "b"), n("rows"), (), line=5))
+    assert error.line == 5 and "cannot write" in error.message
 
 
 def test_uncalled_recipes_are_not_emitted():

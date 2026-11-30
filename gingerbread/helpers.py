@@ -194,6 +194,40 @@ REGISTRY: dict[str, Helper] = {
         "    return order",
         imports=["from collections import deque"],
     ),
+    # other algorithms (M4)
+    "smallest_where": Helper(
+        "def smallest_where(lo, hi, test):\n"
+        '    """The smallest n from lo to hi with test(n) true, or None (binary search: test must be\n'
+        '    false up to some n and true from there on)."""\n'
+        "    while lo < hi:\n"
+        "        mid = (lo + hi) // 2\n"
+        "        if test(mid):\n"
+        "            hi = mid\n"
+        "        else:\n"
+        "            lo = mid + 1\n"
+        "    return lo if lo == hi and test(lo) else None"
+    ),
+    "polygon_area": Helper(
+        "def polygon_area(points):\n"
+        '    """The area inside a polygon given by its corners in order (shoelace formula)."""\n'
+        "    points = list(points)\n"
+        "    twice = 0\n"
+        "    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):\n"
+        "        twice += x1 * y2 - x2 * y1\n"
+        "    return abs(twice) // 2"
+    ),
+    "inner_points": Helper(
+        "def inner_points(points):\n"
+        '    """The whole-number points strictly inside a polygon with whole-number corners\n'
+        '    (Pick\'s theorem: area = inner + boundary / 2 - 1)."""\n'
+        "    points = list(points)\n"
+        "    twice = boundary = 0\n"
+        "    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):\n"
+        "        twice += x1 * y2 - x2 * y1\n"
+        "        boundary += math.gcd(x2 - x1, y2 - y1)\n"
+        "    return (abs(twice) - boundary) // 2 + 1",
+        imports=["import math"],
+    ),
     # input and output (M1)
     "split_blocks": Helper(
         "def split_blocks(lines):\n"
