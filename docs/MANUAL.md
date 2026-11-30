@@ -13,11 +13,11 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
-This manual covers everything that works today: milestones **M1** and **M2** (sacks, chimneys,
-workshops and spans, recipes, string patterns, `Unpack` and `Swap`), and the parts of **M3** that
-have landed (floorplan basics and the `Search` block). Features that are planned but not built yet
-are marked **coming in M3** or **M4**, and their examples are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
-an input is shown, it prints exactly the output shown.
+This manual covers everything that works today: milestones **M1**, **M2** and **M3** are complete
+(sacks, chimneys, workshops and spans, recipes, string patterns, `Unpack` and `Swap`, floorplans and
+the `Search` block). Features that are planned but not built yet are marked **coming in M4**, and
+their examples are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is
+tested: it transpiles, and where an input is shown, it prints exactly the output shown.
 
 Contents:
 
@@ -30,7 +30,9 @@ Contents:
    [`matches`](#whole-lines-matches), [`Read … as`](#reading-a-line-you-know-read--as),
    [scanning](#scanning-for-each-match-of-and-every-match-of) and [`Unpack` and `Swap`](#unpack-and-swap)
 6. [Recipes](#recipes)
-7. [Floorplans](#floorplans)
+7. [Floorplans](#floorplans): [finding places](#finding-places),
+   [turning and flipping the grid](#turning-and-flipping-the-grid), [arrows](#arrows) and
+   [a guard on patrol](#example-a-guard-on-patrol)
 8. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
    [the shortest way](#the-shortest-way), [the cheapest way](#the-cheapest-way),
    [every reachable state](#every-reachable-state), [every way](#every-way) and
@@ -1742,9 +1744,218 @@ part1: 13
 part2: 43
 ```
 
-The other grid forms (`the place where grid shows "S"`, `the places in grid`, `grid turned right`,
-`grid flipped`, `the columns of grid` and `the direction called "^"`) are
-[coming in M3](#coming-later).
+### Finding places
+
+`the place where grid shows "S"` finds a character, and `the places in grid` lists places:
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let start be the place where grid shows "S".
+    Let rocks be the places in grid showing "#".
+    The elves whisper start, rocks.
+    The elves whisper the size of the places in grid.
+    Let goal be the place where grid shows "E".
+    If goal is nothing:
+        The elves whisper "no E anywhere".
+    Santa receives a star for the size of rocks.
+```
+
+```input
+.#.
+#S#
+..#
+```
+
+```output
+(1, 1) [(0, 1), (1, 0), (1, 2), (2, 2)]
+9
+no E anywhere
+part1: 4
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the place where grid shows "S"` | `find(grid, "S")` |
+| `the places in grid showing "#"` | `places(grid, "#")` |
+| `the places in grid` | `places(grid)` |
+
+* `the place where grid shows X` is the first place that shows X, reading row by row from the
+  top-left. If no place shows X, it is `nothing`, so check with `is nothing` when X may be missing.
+* `the places in grid showing X` lists every place that shows X, in the same order. Without
+  `showing`, it lists every place in the grid.
+* `find` and `places` are helpers that `gb` copies into the file when you use them:
+
+```python
+def find(grid, ch):
+    for r, row in enumerate(grid):
+        for c, x in enumerate(row):
+            if x == ch:
+                return (r, c)
+    return None
+```
+
+### Turning and flipping the grid
+
+Some puzzles turn the whole grid, or read it by columns:
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let rotated be grid turned right.
+    Show rotated.
+    Let mirrored be grid flipped.
+    Show mirrored.
+    For each col in the columns of grid:
+        The elves whisper col joined by "".
+    mirrored at (0, 0) is now "X".
+    The elves whisper grid at (2, 0), mirrored at (0, 0).
+    Let upside-down be (grid turned right) turned right.
+    Show upside-down.
+    Santa receives a star for the width of rotated.
+```
+
+```input
+ab
+cd
+ef
+```
+
+```output
+eca
+fdb
+ef
+cd
+ab
+ace
+bdf
+e X
+fe
+dc
+ba
+part1: 3
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `grid turned right` | `[list(r) for r in zip(*grid[::-1])]` |
+| `grid flipped` | `[row[:] for row in grid[::-1]]` |
+| `the columns of grid` | `[list(c) for c in zip(*grid)]` |
+
+* `grid turned right` turns the whole grid a quarter clockwise, `grid flipped` turns it upside down
+  (last row first), and `the columns of grid` gives the columns as rows.
+* All three make a new floorplan. Changing it leaves `grid` alone (above, `mirrored at (0, 0)` became
+  `"X"` but `grid at (2, 0)` is still `"e"`), and you can turn or flip the result again. Put the
+  inner part in parentheses, as in `(grid turned right) turned right`.
+* `turned` depends on what it turns: on a floorplan it turns the grid, on anything else a
+  direction. A floorplan only turns right. Turn it right twice to turn it around, and three times to
+  turn it left:
+
+```gingerbread-error
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let rotated be grid turned left.
+    Santa receives a star for rotated.
+```
+
+```text
+day01.gb line 5: A floorplan can only be turned right, not left. Turn it right three times to turn it left, or twice to turn it around
+```
+
+### Arrows
+
+`the direction called X` reads an arrow: `"^"`, `">"`, `"v"` and `"<"`, or the letters `"U"`, `"R"`,
+`"D"` and `"L"`, give `north`, `east`, `south` and `west`.
+
+```gingerbread
+The elves unwrapped the gifts as lines called moves.
+
+Part one:
+    Let spot be (0, 0).
+    For each arrow in moves:
+        spot is now spot moved the direction called arrow.
+    The elves whisper the direction called "^" is north.
+    Santa receives a star for spot.
+```
+
+```input
+^
+>
+>
+v
+v
+L
+```
+
+```output
+True
+part1: (1, 1)
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the direction called "^"` | `ARROWS["^"]` |
+| `spot moved the direction called arrow` | `move(spot, ARROWS[arrow])` |
+
+`ARROWS` is a dictionary that `gb` writes at the top of the file, next to the direction constants:
+
+```python
+ARROWS = {"^": NORTH, ">": EAST, "v": SOUTH, "<": WEST, "U": NORTH, "R": EAST, "D": SOUTH, "L": WEST}
+```
+
+### Example: a guard on patrol
+
+2024 day 6: a guard starts at `^` facing north. She walks ahead, turns right whenever a `#` is in
+front of her, and stops once she leaves the lab. Part one counts the places she visits; the
+official example gives 41.
+
+```gingerbread
+This is the tale of day 6, 2024.
+The elves unwrapped the gifts as a floorplan called lab.
+
+Part one:
+    Let guard be the place where lab shows "^".
+    Let heading be the direction called "^".
+    A stocking called visited.
+    Repeat forever:
+        Put guard into visited.
+        Let ahead be guard moved heading.
+        If not ahead is inside lab:
+            Stop.
+        If lab shows "#" at ahead:
+            heading is now heading turned right.
+        Otherwise:
+            guard is now ahead.
+    Santa receives a star for the size of visited.
+```
+
+```input
+....#.....
+.........#
+..........
+..#.......
+.......#..
+..........
+.#..^.....
+........#.
+#.........
+......#...
+```
+
+```output
+part1: 41
+part2: None
+```
+
+* To test for "outside", write `If not ahead is inside lab:`. There is no `is not inside` form.
+* `heading turned right` turns a direction, because `heading` is not a floorplan.
 
 ## Searching
 
@@ -2556,19 +2767,27 @@ Install it once with `uv python install pypy@3.11`.
 These are planned and described in `docs/SPEC.md`. Until they land, `gb` stops with a "comes in M…"
 error, and the examples here are not tested.
 
-**M3 — the rest of the floorplan forms.** Finding places, whole-grid changes and arrows:
-
-```text
-Let start be the place where grid shows "S".
-For each rock in the places in grid showing "#":
-    Put rock into rocks.
-Let rotated be grid turned right.
-Let mirrored be grid flipped.
-Let cols be the columns of grid.
-Let heading be the direction called "^".
-```
-
 **M4 — remaining algorithms.** Garlands (rotating lists), families (union-find), maps of roads
 (graphs) with topological order; `For every pair a and b in xs:` and other combinatoric loops;
 `Repeat until grid stops changing:`; `Repeat 1000000000 times, skipping cycles in grid:`; binary
 search; polygon area.
+
+```text
+A garland called circle holds 1, 2, 3.
+Rotate circle by 2.
+A family called circuits.
+Join a and b in circuits.
+If a and b are related in circuits:
+    The elves whisper "same circuit".
+A map of roads called r.
+Add a road from "A" to "B" of length 5 both ways to r.
+Let steps be the order of r by dependencies.
+For every pair a and b in xs:
+    The elves whisper a, b.
+Repeat until grid stops changing:
+    Note: change grid here.
+Repeat 1000000000 times, skipping cycles in grid:
+    Note: change grid here.
+Let fewest be the smallest n from 1 to 1000 where n times n is at least goal.
+Let area be the area of polygon corners.
+```
