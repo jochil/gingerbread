@@ -1,26 +1,26 @@
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
-    0 is called total.
+    0 is called amount.
     For each row in rows:
         If row is "skip":
             Skip.
         Otherwise if row is "stop":
             Stop.
         Otherwise if the size of row is more than 3:
-            Increase total by 10.
+            Increase amount by 10.
         Otherwise:
-            Increase total.
+            Increase amount.
     For each row at i in rows:
-        Increase total by i.
+        Increase amount by i.
     For every x from 1 to 3:
-        Increase total by x.
+        Increase amount by x.
     For every x from 3 down to 1:
-        Multiply total by x.
+        Multiply amount by x.
     For every x below 2:
-        Decrease total by x.
+        Decrease amount by x.
     Repeat 2 times:
-        Increase total.
+        Increase amount.
     Let n be 0.
     While n is less than 5:
         Increase n.
@@ -31,5 +31,5 @@ Part one:
         If n is at least 3:
             Stop.
     For each a and b in [(1, 2), (3, 4)]:
-        Increase total by a times b.
-    Santa receives a star for total plus n.
+        Increase amount by a times b.
+    Santa receives a star for amount plus n.

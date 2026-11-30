@@ -12,8 +12,8 @@ def parse(lines):
 
 def part1(lines):
     rows = parse(lines)
-    # [L4] 0 is called total.
-    total = 0
+    # [L4] 0 is called amount.
+    amount = 0
     # [L5] For each row in rows:
     for row in rows:
         # [L6] If row is "skip":
@@ -26,32 +26,32 @@ def part1(lines):
             break
         # [L10] Otherwise if the size of row is more than 3:
         elif len(row) > 3:
-            # [L11] Increase total by 10.
-            total += 10
+            # [L11] Increase amount by 10.
+            amount += 10
         # [L12] Otherwise:
         else:
-            # [L13] Increase total.
-            total += 1
+            # [L13] Increase amount.
+            amount += 1
     # [L14] For each row at i in rows:
     for i, row in enumerate(rows):
-        # [L15] Increase total by i.
-        total += i
+        # [L15] Increase amount by i.
+        amount += i
     # [L16] For every x from 1 to 3:
     for x in range(1, 3 + 1):
-        # [L17] Increase total by x.
-        total += x
+        # [L17] Increase amount by x.
+        amount += x
     # [L18] For every x from 3 down to 1:
     for x in range(3, 1 - 1, -1):
-        # [L19] Multiply total by x.
-        total *= x
+        # [L19] Multiply amount by x.
+        amount *= x
     # [L20] For every x below 2:
     for x in range(2):
-        # [L21] Decrease total by x.
-        total -= x
+        # [L21] Decrease amount by x.
+        amount -= x
     # [L22] Repeat 2 times:
     for _ in range(2):
-        # [L23] Increase total.
-        total += 1
+        # [L23] Increase amount.
+        amount += 1
     # [L24] Let n be 0.
     n = 0
     # [L25] While n is less than 5:
@@ -72,10 +72,10 @@ def part1(lines):
             break
     # [L33] For each a and b in [(1, 2), (3, 4)]:
     for a, b in [(1, 2), (3, 4)]:
-        # [L34] Increase total by a times b.
-        total += a * b
-    # [L35] Santa receives a star for total plus n.
-    return total + n
+        # [L34] Increase amount by a times b.
+        amount += a * b
+    # [L35] Santa receives a star for amount plus n.
+    return amount + n
 
 
 def part2(lines):

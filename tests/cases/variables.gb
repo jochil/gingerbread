@@ -1,15 +1,15 @@
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
-    Let total be 10.
+    Let amount be 10.
     3 is called step.
-    total is now total plus step.
-    Increase total.
-    Increase total by step times 2.
-    Decrease total by 1.
-    Multiply total by 2.
+    amount is now amount plus step.
+    Increase amount.
+    Increase amount by step times 2.
+    Decrease amount by 1.
+    Multiply amount by 2.
     A list called xs holds 1, 2, 3.
-    xs at 0 is now total.
+    xs at 0 is now amount.
     Increase xs at 1 by 5.
     Let len be the size of xs plus the size of rows.
     Santa receives a star for xs at 0 plus xs at 1 plus len.

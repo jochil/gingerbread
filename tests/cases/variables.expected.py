@@ -12,24 +12,24 @@ def parse(lines):
 
 def part1(lines):
     rows = parse(lines)
-    # [L4] Let total be 10.
-    total = 10
+    # [L4] Let amount be 10.
+    amount = 10
     # [L5] 3 is called step.
     step = 3
-    # [L6] total is now total plus step.
-    total = total + step
-    # [L7] Increase total.
-    total += 1
-    # [L8] Increase total by step times 2.
-    total += step * 2
-    # [L9] Decrease total by 1.
-    total -= 1
-    # [L10] Multiply total by 2.
-    total *= 2
+    # [L6] amount is now amount plus step.
+    amount = amount + step
+    # [L7] Increase amount.
+    amount += 1
+    # [L8] Increase amount by step times 2.
+    amount += step * 2
+    # [L9] Decrease amount by 1.
+    amount -= 1
+    # [L10] Multiply amount by 2.
+    amount *= 2
     # [L11] A list called xs holds 1, 2, 3.
     xs = [1, 2, 3]
-    # [L12] xs at 0 is now total.
-    xs[0] = total
+    # [L12] xs at 0 is now amount.
+    xs[0] = amount
     # [L13] Increase xs at 1 by 5.
     xs[1] += 5
     # [L14] Let len be the size of xs plus the size of rows.

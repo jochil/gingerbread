@@ -248,15 +248,15 @@ def variables(g: Gb):
             g.part(
                 3,
                 1,
-                g(4, A.Let, "total", i(10)),
+                g(4, A.Let, "amount", i(10)),
                 g(5, A.Assign, i(3), "step"),
-                g(6, A.Reassign, "total", op("add", n("total"), n("step"))),
-                g(7, A.Update, "increase", n("total")),
-                g(8, A.Update, "increase", n("total"), op("mul", n("step"), i(2))),
-                g(9, A.Update, "decrease", n("total"), i(1)),
-                g(10, A.Update, "multiply", n("total"), i(2)),
+                g(6, A.Reassign, "amount", op("add", n("amount"), n("step"))),
+                g(7, A.Update, "increase", n("amount")),
+                g(8, A.Update, "increase", n("amount"), op("mul", n("step"), i(2))),
+                g(9, A.Update, "decrease", n("amount"), i(1)),
+                g(10, A.Update, "multiply", n("amount"), i(2)),
                 g(11, A.Create, Kind.LIST, "xs", items=(i(1), i(2), i(3))),
-                g(12, A.IndexAssign, n("xs"), i(0), n("total")),
+                g(12, A.IndexAssign, n("xs"), i(0), n("amount")),
                 g(13, A.Update, "increase", x(A.Index, n("xs"), i(1)), i(5)),
                 g(14, A.Let, "len", op("add", x(A.Size, n("xs")), x(A.Size, n("rows")))),
                 g(
@@ -308,14 +308,14 @@ def operators(g: Gb):
 
 
 def control(g: Gb):
-    total, nn = n("total"), n("n")
+    amount, nn = n("amount"), n("n")
     return g.program(
         g(1, A.Unwrap, Format.LINES, "rows"),
         parts=(
             g.part(
                 3,
                 1,
-                g(4, A.Assign, i(0), "total"),
+                g(4, A.Assign, i(0), "amount"),
                 g(
                     5,
                     A.ForEach,
@@ -325,16 +325,16 @@ def control(g: Gb):
                         g.if_(
                             g.branch(6, op("eq", n("row"), s("skip")), g(7, A.Skip)),
                             g.branch(8, op("eq", n("row"), s("stop")), g(9, A.Stop)),
-                            g.branch(10, op("gt", x(A.Size, n("row")), i(3)), g(11, A.Update, "increase", total, i(10))),
-                            otherwise=g.otherwise(12, g(13, A.Update, "increase", total)),
+                            g.branch(10, op("gt", x(A.Size, n("row")), i(3)), g(11, A.Update, "increase", amount, i(10))),
+                            otherwise=g.otherwise(12, g(13, A.Update, "increase", amount)),
                         ),
                     ),
                 ),
-                g(14, A.ForEach, ("row",), n("rows"), (g(15, A.Update, "increase", total, n("i")),), index_name="i"),
-                g(16, A.ForFromTo, "x", i(1), i(3), (g(17, A.Update, "increase", total, n("x")),)),
-                g(18, A.ForFromTo, "x", i(3), i(1), (g(19, A.Update, "multiply", total, n("x")),), descending=True),
-                g(20, A.ForBelow, "x", i(2), (g(21, A.Update, "decrease", total, n("x")),)),
-                g(22, A.Repeat, i(2), (g(23, A.Update, "increase", total),)),
+                g(14, A.ForEach, ("row",), n("rows"), (g(15, A.Update, "increase", amount, n("i")),), index_name="i"),
+                g(16, A.ForFromTo, "x", i(1), i(3), (g(17, A.Update, "increase", amount, n("x")),)),
+                g(18, A.ForFromTo, "x", i(3), i(1), (g(19, A.Update, "multiply", amount, n("x")),), descending=True),
+                g(20, A.ForBelow, "x", i(2), (g(21, A.Update, "decrease", amount, n("x")),)),
+                g(22, A.Repeat, i(2), (g(23, A.Update, "increase", amount),)),
                 g(24, A.Let, "n", i(0)),
                 g(25, A.While, op("lt", nn, i(5)), (g(26, A.Update, "increase", nn),)),
                 g(
@@ -358,9 +358,9 @@ def control(g: Gb):
                     A.ForEach,
                     ("a", "b"),
                     lst(tup(i(1), i(2)), tup(i(3), i(4))),
-                    (g(34, A.Update, "increase", total, op("mul", n("a"), n("b"))),),
+                    (g(34, A.Update, "increase", amount, op("mul", n("a"), n("b"))),),
                 ),
-                g(35, A.Answer, op("add", total, nn)),
+                g(35, A.Answer, op("add", amount, nn)),
             ),
         ),
     )
