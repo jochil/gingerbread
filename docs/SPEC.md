@@ -894,5 +894,6 @@ Things to notice: the helpers sit above the main block; every search variable is
 | Where `CheckedProgram` lives | In `ast.py`, next to the nodes, so checker and emitter can be built in parallel against one contract file. |
 | Error reporting | Every stage raises `errors.GingerbreadError` (line, message, column, suggestions). In M1 the first error wins. Warnings (e.g. header vs. folder) go into `CheckedProgram.warnings`. That keeps one error type that M2 suggestions can extend. |
 | Hash function | One implementation: `emit.header_hash(body: str) -> str`, where `body` is the text from the start of line 3 to the end of the file. The CLI imports it to verify, so the rule is defined once. |
+| `gb build` in M1 vs. hand-written files | `gb build` refuses to overwrite a `dayNN.py` that has no Gingerbread header unless `--force` is given. Generated files are still always overwritten until M2. This keeps existing hand-written solutions safe. |
 
 **Later:** syntax highlighting and an LSP for `.gb`; a REPL (`gb play`); a native backend (bytecode VM or Cranelift) reusing `ast.py` and `checker.py`, if PyPy ever gets too slow.
