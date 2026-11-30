@@ -296,10 +296,13 @@ def test_call_statement_and_bare_report(tmp_path):
 
 
 def test_recursive_recipe_and_hygiene(tmp_path):
-    """A recipe called `sum` and a parameter called `max` get the trailing underscore."""
+    """A recipe called `sum` and a parameter called `max` get the trailing underscore.
+
+    (`To sum of max:` is now rejected because it would hide the value form `sum of`; `sum with` is fine.)
+    """
     python = transpile(
-        HEADER + "Part one:\n    Santa receives a star for sum of 4.\n"
-        "To sum of max:\n    If max is 0:\n        Report 0.\n    Report max plus sum of max minus 1.\n"
+        HEADER + "Part one:\n    Santa receives a star for sum with 4.\n"
+        "To sum with max:\n    If max is 0:\n        Report 0.\n    Report max plus sum with max minus 1.\n"
     )
     assert "    def sum_(max_):\n" in python and "return max_ + sum_(max_ - 1)" in python
     assert run(python, tmp_path, "a\n")[0] == "part1: 10\npart2: None\n"
@@ -307,8 +310,8 @@ def test_recursive_recipe_and_hygiene(tmp_path):
 
 def test_parameter_kind_annotation_drives_kind_dependent_verbs(tmp_path):
     python = transpile(
-        HEADER + "Part one:\n    A sack called s holds 1, 2.\n    Santa receives a star for last of s.\n"
-        "To last of pile as a sack:\n    Take item from pile.\n    Report item.\n"
+        HEADER + "Part one:\n    A sack called s holds 1, 2.\n    Santa receives a star for drained of s.\n"
+        "To drained of pile as a sack:\n    Take item from pile.\n    Report item.\n"
     )
     assert "item = pile.pop()" in python
     assert run(python, tmp_path, "a\n")[0] == "part1: 2\npart2: None\n"
@@ -317,9 +320,9 @@ def test_parameter_kind_annotation_drives_kind_dependent_verbs(tmp_path):
 def test_each_part_gets_a_fresh_cache(tmp_path):
     """The cache lives in the nested def, so part 2 does not see values part 1 remembered."""
     python = transpile(
-        HEADER + "Part one:\n    Santa receives a star for size of rows.\n"
-        "Part two:\n    Santa receives a star for size of rows.\n"
-        "To size of xs, remembering:\n    The elves whisper \"computing\".\n    Report the size of xs.\n"
+        HEADER + "Part one:\n    Santa receives a star for measured of rows.\n"
+        "Part two:\n    Santa receives a star for measured of rows.\n"
+        "To measured of xs, remembering:\n    The elves whisper \"computing\".\n    Report the size of xs.\n"
     )
     assert run(python, tmp_path, "a\nb\n")[0] == "computing\npart1: 2\ncomputing\npart2: 2\n"
 
@@ -434,7 +437,7 @@ def test_parameter_that_collides_with_a_recipe_is_an_error():
 
 
 def test_duplicate_parameter_is_an_error():
-    error = error_of(HEADER + "To add with x and x:\n    Report x.\n")
+    error = error_of(HEADER + "To combine with x and x:\n    Report x.\n")
     assert error.line == 2 and "two parameters" in error.message
 
 

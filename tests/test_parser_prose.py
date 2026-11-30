@@ -144,10 +144,16 @@ def test_verb_forms_need_a_narrator():
     assert "Increases" in error("Increases x by 1.").message
 
 
-def test_unstripped_parse_wins_when_the_stripped_one_fails():
-    source = "To rudolph count from n:\n    Report n.\nRudolph count from 3.\n"
-    (call,) = parse(lex(source), check_unique=True).shared
-    assert A.without_positions(call) == A.ExprStmt(A.Call("rudolph count", "from", (A.Int(3, **Z),), **Z), **Z)
+def test_a_recipe_name_cannot_start_with_a_narrator():
+    """A narrator is reserved, so `To rudolph count from n:` is rejected at its header.
+
+    This test used to show the unstripped parse winning for the call `Rudolph count from 3.`; a recipe
+    name starting with a narrator was the only way to reach that, and recipe names may no longer use
+    reserved words.
+    """
+    with pytest.raises(GingerbreadError) as info:
+        parse(lex("To rudolph count from n:\n    Report n.\nRudolph count from 3.\n"))
+    assert info.value.line == 1 and "'rudolph', which is a reserved word" in info.value.message
 
 
 def test_stripped_error_is_reported_when_both_fail():

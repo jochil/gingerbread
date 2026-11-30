@@ -337,7 +337,7 @@ Part one:
 def test_patterns_inside_a_recipe(tmp_path):
     out = run(
         transpile(HEADER + """
-To size of box:
+To volume of box:
     Read box as "{l}x{w}x{h}".
     Let total-area be 0.
     For each match of "{n}x" in box:
@@ -347,7 +347,7 @@ To size of box:
     Report l times w times h plus total-area.
 
 Part one:
-    Santa receives a star for the list of size of r for each r in rows.
+    Santa receives a star for the list of volume of r for each r in rows.
 """),
         tmp_path,
         "2x3x4\n5x1x2\n",

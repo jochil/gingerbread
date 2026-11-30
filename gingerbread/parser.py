@@ -216,7 +216,9 @@ def parse(sentences: list[Sentence], *, check_unique: bool = False) -> A.Program
 def _collect_recipes(sentences: list[Sentence]) -> dict[tuple[tuple[str, ...], str], int]:
     """Pass 1: every top-level recipe header -> number of parameters, keyed by (name words, prep).
 
-    Headers that do not parse are skipped here; pass 2 reports them.
+    Headers that do not parse are skipped here; pass 2 reports them. A header whose name breaks a
+    rule of `recipe_name_problem` is an error at once, so it is reported at its own line even when
+    a call comes first.
     """
     found: dict[tuple[tuple[str, ...], str], int] = {}
     parser = _Parser({}, False)
@@ -228,8 +230,100 @@ def _collect_recipes(sentences: list[Sentence]) -> dict[tuple[tuple[str, ...], s
             header = parser.recipe_header(c)
         except _Fail:
             continue
+        problem = recipe_name_problem(header.words, header.prep)
+        if problem is not None:
+            err = _error(s.line, problem, s.tokens[1])
+            new = suggest_recipe_name(header.words, header.prep)
+            if new is not None:
+                rest = s.text.split()[1 + len(header.words) :]
+                err.suggestions = [" ".join(["To", *new, *rest])]
+            raise err
         found[(header.words, header.prep)] = len(header.params)
     return found
+
+
+# --- recipe names (spec: Usage manual -> Recipes) ------------------------------------------------
+
+#: Reserved words a recipe name may still use. `count` only starts `Count X in NAME.` (`in` is never a
+#: recipe preposition) and the value form `the count of` (rule 2 rejects a name `count` before
+#: `of`); `holds` only follows `called NAME` in a create sentence. Both are in the spec's and the
+#: manual's own recipe names (`count paths from`, `winning holds for`).
+RECIPE_NAME_RESERVED_OK = frozenset({"count", "holds"})
+
+
+def _forbidden_name_word(word: str) -> str | None:
+    """Why `word` cannot be part of a recipe name (rule 1), or None."""
+    if word in ARTICLES:
+        return "an article"
+    if word in KIND_WORDS or word == "roads":
+        return "a kind word"
+    if word in A.DIRECTIONS:
+        return "a direction"
+    if word in A.CORNERS:
+        return "a corner"
+    if word in RESERVED and word not in RECIPE_NAME_RESERVED_OK:
+        return "a reserved word"
+    return None
+
+
+def _clashing_head(words: tuple[str, ...], prep: str) -> tuple[str, ...] | None:
+    """The value-form head that `WORDS prep` equals, starts, or starts with (rule 2), or None.
+
+    The heads are VALUE_HEADS plus the kind phrase `map of roads`.
+    """
+    call = (*words, prep)
+    heads = [head for head, _ in VALUE_HEADS] + [("map", "of", "roads")]
+    clashes = [head for head in heads if head[: len(call)] == call[: len(head)]]
+    return call if call in clashes else next(iter(clashes), None)  # the equal head first
+
+
+def recipe_name_problem(words: tuple[str, ...], prep: str) -> str | None:
+    """The rule a recipe name `WORDS prep` breaks, as an error message, or None.
+
+    1. No word of the name is an article, a kind word, a direction, a corner or a reserved word
+       (except RECIPE_NAME_RESERVED_OK).
+    2. `WORDS prep` and a value-form head (VALUE_HEADS) may not start the same way: either the call
+       would hide the value form (`sum of xs`, `size of xs`) or the two would differ only by `the`
+       (`height of xs` vs `the height of xs`).
+    """
+    name = " ".join(words)
+    for w in words:
+        why = _forbidden_name_word(w)
+        if why is not None:
+            return f"the recipe name '{name}' uses '{w}', which is {why}; a recipe name needs other words"
+    head = _clashing_head(words, prep)
+    if head is None:
+        return None
+    form = " ".join(head)
+    if head in ARTICLE_OPTIONAL_HEADS or head == ("map", "of", "roads"):
+        effect = f"a call '{name} {prep} …' would hide the value form '{form} …'"
+    else:
+        effect = f"'{name} {prep} …' and the value form 'the {form} …' would differ only by 'the'"
+    return f"the recipe name '{name} {prep}' clashes with the value form '{form}': {effect}; choose another name"
+
+
+#: Replacements the name suggestion tries for a kind word.
+_KIND_SYNONYMS = {"span": "range", "list": "row", "sack": "bag", "ledger": "book", "tally": "counts"}
+
+
+def suggest_recipe_name(words: tuple[str, ...], prep: str) -> tuple[str, ...] | None:
+    """A name close to `words` that `recipe_name_problem` accepts, or None.
+
+    Tried in order: kind words swapped for a synonym, the name without its forbidden words, `find`
+    before that, and every forbidden word (articles dropped) prefixed with `my-` (`my-north of p`).
+    """
+    kept = tuple(w for w in words if _forbidden_name_word(w) is None)
+    prefixed = tuple(w if _forbidden_name_word(w) is None else f"my-{w}" for w in words if w not in ARTICLES)
+    candidates = [
+        tuple(_KIND_SYNONYMS.get(w, w) for w in words),
+        kept,
+        ("find", *kept) if kept else (),
+        prefixed,
+    ]
+    for new in candidates:
+        if new and new != words and recipe_name_problem(new, prep) is None:
+            return new
+    return None
 
 
 def _error(line: int, message: str, token: Token | None = None) -> GingerbreadError:
@@ -2085,8 +2179,9 @@ VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] 
 #: * `how many X in xs` and `any X in xs where …`: the spec writes them without an article, and their
 #:   head cannot be mistaken for a name (`how` needs `many`; `any` needs `NAME in|and`, see head_ok).
 #: * `sum of`: the spec decision names it with the reserved heads, and `Report sum of xs.` is common
-#:   prose. `sum` itself stays a name (a recipe may be called `sum`), so a name `sum` directly before
-#:   `of` still reads as this form; write `the sum` for the aggregate and avoid naming a value `sum`.
+#:   prose. `sum` itself stays a name, so a name `sum` directly before `of` still reads as this form;
+#:   write `the sum` for the aggregate and avoid naming a value `sum`. A recipe `sum of` would hide
+#:   this form, so `recipe_name_problem` rejects it (a recipe `sum with` is fine).
 _ARTICLE_FREE_HEADS = frozenset({("how", "many"), ("any",), ("sum", "of")})
 
 #: Heads that match without an article before them (spec: Decisions, "Article before a value form"):
