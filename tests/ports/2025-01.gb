@@ -1,0 +1,28 @@
+This is the tale of day 1, 2025.
+Note: the safe's dial starts at 50; each rotation is "L" or "R" and a number of clicks.
+The elves unwrapped the gifts as lines called rotations.
+
+Part one:
+    Let dial be 50.
+    0 is called zeros.
+    For each rotation in rotations:
+        Let clicks be the number in rotation.
+        If rotation starts with "L":
+            dial is now (dial minus clicks) modulo 100.
+        Otherwise:
+            dial is now (dial plus clicks) modulo 100.
+        If dial is 0:
+            Increase zeros.
+    Santa receives a star for zeros.
+
+Part two:
+    Note: count every click that lands on 0, not just the end of a rotation.
+    Let dial be 50.
+    0 is called zeros.
+    For each rotation in rotations:
+        Let click be -1 if rotation starts with "L", otherwise 1.
+        Repeat the number in rotation times:
+            dial is now (dial plus click) modulo 100.
+            If dial is 0:
+                Increase zeros.
+    Santa receives a star for zeros.

@@ -1,0 +1,29 @@
+This is the tale of day 2, 2025.
+Note: the input is one line of product ID ranges like "11-22,95-115".
+The elves unwrapped the gifts as text called catalogue.
+Let intervals be catalogue split by ",".
+
+Part one:
+    Note: an invalid ID is some digits repeated twice, like 6464.
+    0 is called invalid.
+    For each interval in intervals:
+        Let bounds be interval split by "-".
+        For every gift from the number in the first of bounds to the number in the last of bounds:
+            Let label be the text of gift.
+            Let half be the size of label divided by 2.
+            If the first half of label times 2 is label:
+                Increase invalid by gift.
+    Santa receives a star for invalid.
+
+Part two:
+    Note: now any repetition counts, like 123123123 or 1111111.
+    0 is called invalid.
+    For each interval in intervals:
+        Let bounds be interval split by "-".
+        For every gift from the number in the first of bounds to the number in the last of bounds:
+            Let label be the text of gift.
+            For every piece from 1 to the size of label divided by 2:
+                If the first piece of label times (the size of label divided by piece) is label:
+                    Increase invalid by gift.
+                    Stop.
+    Santa receives a star for invalid.
