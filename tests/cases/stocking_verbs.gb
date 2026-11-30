@@ -1,0 +1,19 @@
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    A stocking called seen.
+    A stocking called odds holds 1, 3, 5.
+    Put 3 into seen.
+    Put 4 into seen.
+    Remove 4 from seen.
+    Remove 99 from seen.
+    Let small be [1, 2, 3, 2] as a stocking.
+    Let both be odds shared with small.
+    Let either be odds joined with small.
+    Let extra be odds without small.
+    The elves whisper both sorted, either sorted, extra sorted.
+    For each a and b in [(1, 2)] as a stocking:
+        Put a plus b into seen.
+    If 3 is in seen:
+        The elves whisper "three is in", seen sorted.
+    Santa receives a star for (how many 3 in seen) plus the size of seen.

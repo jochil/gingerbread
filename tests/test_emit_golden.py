@@ -505,12 +505,142 @@ def output(g: Gb):
     )
 
 
+def list_verbs(g: Gb):
+    xs = n("xs")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Create, Kind.LIST, "empty-list"),
+                g(5, A.Create, Kind.LIST, "xs", items=(i(3), i(1), i(2))),
+                g(6, A.Put, i(4), "xs"),
+                g(7, A.Put, i(0), "xs", "front"),
+                g(8, A.Remove, i(1), "xs"),
+                g(9, A.IndexAssign, xs, i(0), i(9)),
+                g(10, A.Put, x(A.Size, xs), "empty-list"),
+                g(11, A.Let, "ys", x(A.AsKind, n("rows"), Kind.LIST)),
+                g(
+                    12,
+                    A.ForEach,
+                    ("a", "b"),
+                    lst(lst(i(1), i(2)), lst(i(3), i(4))),
+                    (g(13, A.Put, op("mul", n("a"), n("b")), "xs"),),
+                ),
+                g(14, A.Whisper, (xs, n("empty-list"), n("ys"))),
+                g(15, A.Answer, agg("sum", xs)),
+            ),
+        ),
+    )
 
 
+def stocking_verbs(g: Gb):
+    seen, odds, small = n("seen"), n("odds"), n("small")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Create, Kind.STOCKING, "seen"),
+                g(5, A.Create, Kind.STOCKING, "odds", items=(i(1), i(3), i(5))),
+                g(6, A.Put, i(3), "seen"),
+                g(7, A.Put, i(4), "seen"),
+                g(8, A.Remove, i(4), "seen"),
+                g(9, A.Remove, i(99), "seen"),
+                g(10, A.Let, "small", x(A.AsKind, lst(i(1), i(2), i(3), i(2)), Kind.STOCKING)),
+                g(11, A.Let, "both", op("intersect", odds, small)),
+                g(12, A.Let, "either", op("union", odds, small)),
+                g(13, A.Let, "extra", op("difference", odds, small)),
+                g(14, A.Whisper, (x(A.Sorted, n("both")), x(A.Sorted, n("either")), x(A.Sorted, n("extra")))),
+                g(
+                    15,
+                    A.ForEach,
+                    ("a", "b"),
+                    x(A.AsKind, lst(tup(i(1), i(2))), Kind.STOCKING),
+                    (g(16, A.Put, op("add", n("a"), n("b")), "seen"),),
+                ),
+                g.if_(g.branch(17, op("in", i(3), seen), g(18, A.Whisper, (s("three is in"), x(A.Sorted, seen))))),
+                g(19, A.Answer, op("add", x(A.HowMany, i(3), seen), x(A.Size, seen))),
+            ),
+        ),
+    )
 
 
+def ledger_verbs(g: Gb):
+    ages, counts = n("ages"), n("counts")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Create, Kind.LEDGER, "ages"),
+                g(5, A.IndexAssign, ages, s("elf"), i(300)),
+                g(6, A.IndexAssign, ages, s("kid"), i(7)),
+                g(7, A.Remove, s("kid"), "ages"),
+                g(8, A.Create, Kind.LEDGER, "counts", default=i(0)),
+                g(9, A.AddTo, i(5), s("a"), "counts"),
+                g(10, A.Create, Kind.LEDGER, "groups", default=lst()),
+                g(11, A.IndexAssign, n("groups"), s("x"), lst(i(1))),
+                g(12, A.Let, "missing", x(A.Index, n("groups"), s("y"))),
+                g(13, A.Create, Kind.LEDGER, "names", default=s("?")),
+                g(14, A.Let, "who", x(A.Index, n("names"), i(3))),
+                g(15, A.Let, "copied", x(A.AsKind, lst(tup(i(1), s("one"))), Kind.LEDGER)),
+                g(16, A.ForEach, ("k", "v"), ages, (g(17, A.Whisper, (n("k"), n("v"))),)),
+                g(18, A.ForEach, ("k",), counts, (g(19, A.Whisper, (n("k"),)),)),
+                g(
+                    20,
+                    A.Whisper,
+                    (x(A.Keys, ages), x(A.Values, counts), n("missing"), n("who"), n("copied")),
+                ),
+                g.if_(
+                    g.branch(
+                        21, op("in", s("elf"), ages), g(22, A.Update, "increase", x(A.Index, counts, s("a")), i(1))
+                    )
+                ),
+                g(23, A.Answer, x(A.Index, counts, s("a"))),
+            ),
+        ),
+    )
 
 
+def tally_verbs(g: Gb):
+    letters, extra = n("letters"), n("extra")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Create, Kind.TALLY, "letters"),
+                g(
+                    5,
+                    A.ForEach,
+                    ("row",),
+                    n("rows"),
+                    (g(6, A.ForEach, ("c",), sop("characters", n("row")), (g(7, A.Count, n("c"), "letters"),)),),
+                ),
+                g(8, A.Create, Kind.TALLY, "extra", items=(s("x"), s("x"), s("y"))),
+                g(9, A.AddTo, i(3), s("y"), "extra"),
+                g(10, A.Remove, s("x"), "extra"),
+                g(11, A.IndexAssign, extra, s("z"), i(2)),
+                g(12, A.Let, "fresh", x(A.AsKind, n("rows"), Kind.TALLY)),
+                g(13, A.Assign, i(0), "doubles"),
+                g(
+                    14,
+                    A.ForEach,
+                    ("c", "n"),
+                    letters,
+                    (g.if_(g.branch(15, op("gt", n("n"), i(1)), g(16, A.Update, "increase", n("doubles")))),),
+                ),
+                g(17, A.Whisper, (x(A.MostCommon, i(2), letters), n("doubles"), x(A.Index, n("fresh"), s("ab")))),
+                g(18, A.Whisper, (x(A.Keys, extra), x(A.Values, extra), x(A.Index, extra, s("y")))),
+                g(19, A.Answer, op("add", x(A.Total, letters), x(A.HowMany, s("y"), extra))),
+            ),
+        ),
+    )
 
 
 BUILDERS = {
@@ -527,6 +657,10 @@ BUILDERS = {
         values,
         strings,
         output,
+        list_verbs,
+        stocking_verbs,
+        ledger_verbs,
+        tally_verbs,
     )
 }
 
@@ -578,6 +712,30 @@ EXPECTED_STDOUT = {
         "part1: 2\n"
         "ab\n"
         "cd\n"
+        "part2: None\n"
+    ),
+    "list_verbs": (
+        "[9, 3, 2, 4, 2, 12] [4] ['ab', 'cd']\n"
+        "part1: 32\n"
+        "part2: None\n"
+    ),
+    "stocking_verbs": (
+        "[1, 3] [1, 2, 3, 5] [5]\n"
+        "three is in [3]\n"
+        "part1: 2\n"
+        "part2: None\n"
+    ),
+    "ledger_verbs": (
+        "elf 300\n"
+        "a\n"
+        "['elf'] [5] [] ? {1: 'one'}\n"
+        "part1: 6\n"
+        "part2: None\n"
+    ),
+    "tally_verbs": (
+        "[('a', 3), ('b', 3)] 2 2\n"
+        "['y', 'z'] [4, 2] 4\n"
+        "part1: 11\n"
         "part2: None\n"
     ),
 }

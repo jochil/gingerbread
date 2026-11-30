@@ -1,0 +1,15 @@
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    A list called empty-list.
+    A list called xs holds 3, 1, 2.
+    Put 4 into xs.
+    Put 0 at the front of xs.
+    Remove 1 from xs.
+    xs at 0 is now 9.
+    Put the size of xs into empty-list.
+    Let ys be rows as a list.
+    For each a and b in [[1, 2], [3, 4]]:
+        Put a times b into xs.
+    The elves whisper xs, empty-list, ys.
+    Santa receives a star for the sum of xs.
