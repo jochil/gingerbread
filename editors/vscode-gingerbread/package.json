@@ -1,0 +1,44 @@
+{
+  "name": "gingerbread",
+  "displayName": "Gingerbread",
+  "description": "Syntax highlighting for Gingerbread (.gb), the prose-like Advent of Code language.",
+  "version": "0.1.0",
+  "publisher": "gingerbread-local",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gingerbread",
+        "aliases": [
+          "Gingerbread",
+          "gingerbread"
+        ],
+        "extensions": [
+          ".gb"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gingerbread",
+        "scopeName": "source.gingerbread",
+        "path": "./syntaxes/gingerbread.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[gingerbread]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
+      }
+    }
+  }
+}
