@@ -1,0 +1,23 @@
+This is the tale of day 1, 2025.
+
+The elves unwrapped the gifts as lines called rows.
+A map of roads called towns.
+For each row in rows:
+    Read row as "{here} to {there} = {miles}".
+    Add a road from here to there of length miles both ways to towns.
+
+Part one:
+    Note: cheapest way: a step costs the road's length
+    Search towns for the cheapest way, called trip:
+        Starting from "London".
+        Stop when place is "Belfast".
+        Remembering the path.
+    The elves whisper the path of trip.
+    Santa receives a star for trip.
+
+Part two:
+    Note: shortest way: the fewest roads
+    Search towns for the shortest way, called hops:
+        Starting from "London".
+        Stop when place is "Belfast".
+    Santa receives a star for hops.

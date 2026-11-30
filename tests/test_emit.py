@@ -215,7 +215,7 @@ def test_registry_shape():
 def test_every_helper_compiles_and_is_named_by_its_key():
     for name, helper in REGISTRY.items():
         compile(helper.source, name, "exec")
-        assert helper.source.startswith((f"def {name}(", f"{name} = "))
+        assert helper.source.startswith((f"def {name}(", f"{name} = ", f"class {name}:"))
 
 
 def test_helper_closure_pulls_dependencies_in_registry_order():
@@ -399,8 +399,6 @@ def test_invalid_verb_for_kind_names_line_and_kind(statements, words):
 @pytest.mark.parametrize(
     ("statement", "milestone"),
     [
-        (st(A.Create, Kind.GARLAND, "g", line=5), "M4"),
-        (st(A.Create, Kind.FAMILY, "f", line=5), "M4"),
         (st(A.ForPairs, ("a", "b"), n("rows"), (), line=5), "M4"),
     ],
 )

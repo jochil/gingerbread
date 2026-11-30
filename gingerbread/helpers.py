@@ -137,6 +137,63 @@ REGISTRY: dict[str, Helper] = {
         "    return x",
         imports=["from collections import deque"],
     ),
+    # family and map of roads (M4)
+    "Family": Helper(
+        "class Family:\n"
+        '    """Union-find: groups of items that were joined (path compression, union by size)."""\n'
+        "\n"
+        "    def __init__(self, items=()):\n"
+        "        self.parent = {}\n"
+        "        self.size = {}\n"
+        "        for x in items:\n"
+        "            self.find(x)\n"
+        "\n"
+        "    def find(self, x):\n"
+        "        if x not in self.parent:\n"
+        "            self.parent[x] = x\n"
+        "            self.size[x] = 1\n"
+        "        root = x\n"
+        "        while self.parent[root] != root:\n"
+        "            root = self.parent[root]\n"
+        "        while self.parent[x] != root:\n"
+        "            self.parent[x], x = root, self.parent[x]\n"
+        "        return root\n"
+        "\n"
+        "    def join(self, a, b):\n"
+        "        a, b = self.find(a), self.find(b)\n"
+        "        if a != b:\n"
+        "            if self.size[a] < self.size[b]:\n"
+        "                a, b = b, a\n"
+        "            self.parent[b] = a\n"
+        "            self.size[a] += self.size[b]\n"
+        "\n"
+        "    def groups(self):\n"
+        "        result = {}\n"
+        "        for x in self.parent:\n"
+        "            result.setdefault(self.find(x), set()).add(x)\n"
+        "        return list(result.values())"
+    ),
+    "topo_order": Helper(
+        "def topo_order(roads):\n"
+        '    """The places so that every road leads forward (Kahn\'s algorithm); ties keep insertion order."""\n'
+        "    incoming = {place: 0 for place in roads}\n"
+        "    for place in roads:\n"
+        "        for target in roads[place]:\n"
+        "            incoming[target] = incoming.get(target, 0) + 1\n"
+        "    ready = deque(place for place, count in incoming.items() if count == 0)\n"
+        "    order = []\n"
+        "    while ready:\n"
+        "        place = ready.popleft()\n"
+        "        order.append(place)\n"
+        "        for target in roads.get(place, ()):\n"
+        "            incoming[target] -= 1\n"
+        "            if incoming[target] == 0:\n"
+        "                ready.append(target)\n"
+        "    if len(order) < len(incoming):\n"
+        '        raise ValueError("the roads go in a circle, so there is no order by dependencies")\n'
+        "    return order",
+        imports=["from collections import deque"],
+    ),
     # input and output (M1)
     "split_blocks": Helper(
         "def split_blocks(lines):\n"

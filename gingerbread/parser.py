@@ -676,6 +676,10 @@ class _Parser:
         """Level 5. One comparison; `is called` / `is now` belong to the statement."""
         left = self.sum_(c)
         p = c.pos
+        if c.word() == "and":
+            related = self.related(c, left)
+            if related is not None:
+                return related
         if c.word() == "is" and c.word(1) not in ("called", "now"):
             c.i += 1
             if c.accept("not", "in"):
@@ -723,6 +727,22 @@ class _Parser:
             c.expect("at", after="in 'GRID shows X at PLACE'")
             return A.GridShows(left, char, self.sum_(c), **p)
         return left
+
+    def related(self, c: _Cursor, first: A.Expr) -> A.Related | None:
+        """`A and B are related in F` (family), tried before `and` is read as boolean (Ambiguity rules).
+
+        Returns None, with the cursor unchanged, when the words after `and B` are not `are related in`.
+        """
+        start = c.i
+        c.i += 1
+        try:
+            second = self.sum_(c)
+        except _Fail:
+            second = None
+        if second is not None and c.accept("are", "related", "in"):
+            return A.Related(first, second, self.sum_(c), **c.pos)
+        c.i = start
+        return None
 
     def sum_(self, c: _Cursor) -> A.Expr:
         """Level 6: plus, minus."""

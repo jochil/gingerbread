@@ -47,16 +47,23 @@ FORMAT_KINDS = {ast.Format.FLOORPLAN: ast.Kind.FLOORPLAN, ast.Format.TEXT: ast.K
 REFERENCE_FIELDS: dict[type, str] = {
     ast.Count: "target",
     ast.AddTo: "target",
-    ast.Rotate: "target",
-    ast.Join: "family",
-    ast.AddRoad: "roads",
     ast.Show: "name",
     ast.RepeatUntilStable: "name",
     ast.RepeatSkippingCycles: "name",
 }
 
-#: kinds `Take` works on (the garland's Take comes in M4; the emitter says so)
+#: kinds `Take` works on
 TAKE_KINDS = frozenset({ast.Kind.SACK, ast.Kind.CHIMNEY, ast.Kind.WORKSHOP, ast.Kind.GARLAND})
+
+#: verbs that only work on one kind: statement class -> (field naming the collection, kind, example)
+KIND_VERBS: dict[type, tuple[str, ast.Kind, str]] = {
+    ast.Rotate: ("target", ast.Kind.GARLAND, "A garland called {name}."),
+    ast.Join: ("family", ast.Kind.FAMILY, "A family called {name}."),
+    ast.AddRoad: ("roads", ast.Kind.ROADS, "A map of roads called {name}."),
+}
+
+#: kinds a Search SPACE may have without `The next states are:` (their default moves)
+DEFAULT_MOVES = (ast.Kind.FLOORPLAN, ast.Kind.ROADS)
 
 #: suffixes of the emitter's internal names for a search called NAME (`NAME_best`, `NAME_queue`, …);
 #: a user name may not take one of them in the same function (spec: Search -> Hygiene)
@@ -132,8 +139,8 @@ def expand_shortest_way(node: ast.ShortestWay) -> ast.Search:
 def search_fields(node: ast.Search) -> tuple[str, ...]:
     """The state's fields: `A state is …`, else `state`, or `place` with the grid default.
 
-    Without `The next states are:` the checker only accepts a floorplan (the grid default), so this
-    needs no kinds.
+    Without `The next states are:` the checker only accepts a floorplan or a map of roads (their
+    default moves, with the one field `place`), so this needs no kinds.
     """
     if node.state is not None:
         return node.state.fields
@@ -195,6 +202,11 @@ class _Frame:
 
 def _error(line: int, message: str) -> GingerbreadError:
     return GingerbreadError(line=line, message=message)
+
+
+def _kind_label(kind: ast.Kind) -> str:
+    """A kind as the sentences say it: `map of roads` for roads, else its name."""
+    return "map of roads" if kind is ast.Kind.ROADS else str(kind)
 
 
 def _merge(envs: Iterable[dict[str, ast.Kind]]) -> dict[str, ast.Kind]:
@@ -612,6 +624,22 @@ class _Checker:
                 stmt.line, f"{name} is a sack, which only grows at the back; use a chimney to put at the front"
             )
 
+    def _stmt_Rotate(self, stmt: ast.Rotate | ast.Join | ast.AddRoad) -> None:
+        """`Rotate g by N.`, `Join A and B in f.`, `Add a road … to r.`: each works on one kind only."""
+        self._child_exprs(stmt)
+        field_name, wanted, example = KIND_VERBS[type(stmt)]
+        name = getattr(stmt, field_name)
+        kind = self._ref(name, stmt.line)
+        if kind is not wanted:
+            what = "a name of unknown kind" if kind is UNKNOWN else f"a {_kind_label(kind)}"
+            raise _error(
+                stmt.line,
+                f"This only works on a {_kind_label(wanted)}, but {name} is {what}; "
+                f"make it with '{example.format(name=name)}'",
+            )
+
+    _stmt_Join = _stmt_AddRoad = _stmt_Rotate
+
     def _stmt_Remove(self, stmt: ast.Remove) -> None:
         self._child_exprs(stmt)
         self._known_kind(stmt.source, stmt.line)
@@ -769,24 +797,25 @@ class _Checker:
     def _search_rules(self, stmt: ast.Search) -> tuple[str, ...]:
         """The search's fields, after checking the rules of the Search block (spec: Search -> Rules)."""
         goal = stmt.goal
-        floorplan = self._expr_kind(stmt.space) is ast.Kind.FLOORPLAN
+        space_kind = self._expr_kind(stmt.space)
+        floorplan = space_kind is ast.Kind.FLOORPLAN
         fields = search_fields(stmt)
         if len(set(fields)) != len(fields):
             raise _error(stmt.state.line, "A state cannot have two fields with the same name")
         if not stmt.starts:
             raise _error(stmt.line, "A search needs at least one 'Starting from …' line")
         if stmt.next_states is None:
-            if not floorplan:
+            if space_kind not in DEFAULT_MOVES:
                 raise _error(
                     stmt.line,
                     "Tell me how to move: add 'The next states are:' with 'Go to …' lines "
-                    "(only a floorplan has default moves to its neighbors)",
+                    "(only a floorplan or a map of roads has default moves)",
                 )
             if len(fields) != 1:
                 raise _error(
                     stmt.state.line,
                     f"A state with several fields ({_field_list(fields)}) needs 'The next states are:'; "
-                    "the default moves of a floorplan only know one place",
+                    f"the default moves of a {_kind_label(space_kind)} only know one place",
                 )
         count = f"{len(fields)} field{'s' if len(fields) != 1 else ''} ({_field_list(fields)})"
         for start in stmt.starts:

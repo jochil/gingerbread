@@ -1,0 +1,33 @@
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    A garland called ring holds 1, 2, 3, 4, 5.
+    Rotate ring by 2.
+    Put 6 into ring.
+    Put 0 at the front of ring.
+    Take bead from ring.
+    Take tail from the back of ring.
+    The elves whisper ring as a list, bead, tail.
+    A family called circuits.
+    For each row in rows:
+        Unpack the numbers in row into a and b.
+        Join a and b in circuits.
+    If 1 and 3 are related in circuits:
+        The elves whisper "1 and 3 share a circuit".
+    If not 1 and 7 are related in circuits:
+        The elves whisper "7 is elsewhere".
+    The elves whisper the groups of circuits.
+    Santa receives a star for the number of groups in circuits.
+
+Part two:
+    A map of roads called steps.
+    Add a road from "C" to "A" to steps.
+    Add a road from "C" to "F" of length 2 to steps.
+    Add a road from "A" to "B" to steps.
+    Add a road from "A" to "D" to steps.
+    Add a road from "B" to "E" to steps.
+    Add a road from "D" to "E" to steps.
+    Add a road from "F" to "E" to steps.
+    The elves whisper the places of steps, the roads from "A" in steps.
+    The elves whisper the length of road from "C" to "F" in steps.
+    Santa receives a star for the order of steps by dependencies joined by "".

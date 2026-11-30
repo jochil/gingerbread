@@ -155,21 +155,20 @@ def _pystr(value: str) -> str:
 
 MILESTONE = {
     **dict.fromkeys(
-        "Rotate Join AddRoad RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
-        "ForProduct ForWindows Related Groups GroupCount RoadsFrom RoadLength RoadPlaces TopoOrder "
-        "SmallestWhere PolygonArea PolygonInnerPoints".split(),
+        "RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
+        "ForProduct ForWindows SmallestWhere PolygonArea PolygonInnerPoints".split(),
         "M4",
     ),
 }
 
-KIND_MILESTONE = {
-    Kind.GARLAND: "M4",
-    Kind.FAMILY: "M4",
-    Kind.ROADS: "M4",
-}
+KIND_MILESTONE: dict[Kind, str] = {}  # kinds whose verbs come in a later milestone (none left)
 
-COLLECTIONS = (Kind.LIST, Kind.STOCKING, Kind.LEDGER, Kind.TALLY, Kind.SACK, Kind.CHIMNEY, Kind.WORKSHOP, Kind.SPAN)
+COLLECTIONS = (
+    Kind.LIST, Kind.STOCKING, Kind.LEDGER, Kind.TALLY, Kind.SACK, Kind.CHIMNEY, Kind.WORKSHOP, Kind.SPAN, Kind.GARLAND
+)  # fmt: skip
+CREATABLE = (*COLLECTIONS, Kind.FAMILY, Kind.ROADS)
 KEYED = (Kind.LEDGER, Kind.TALLY)  # iterate with .items() for two names
+PAIRED = (*KEYED, Kind.ROADS)  # a map of roads also gives (place, roads from it) pairs
 
 DIRECTION_HELPERS = {d: d.upper().replace("-", "_") for d in ast.DIRECTIONS}
 FOUR_DIRECTIONS = ["NORTH", "EAST", "SOUTH", "WEST"]
@@ -485,7 +484,7 @@ class _Emitter:
 
     def stmt_Create(self, node: ast.Create) -> None:
         kind = node.kind
-        if kind not in COLLECTIONS:
+        if kind not in CREATABLE:
             raise self.kind_error(node, "creating", node.name, kind)
         if node.priority is not None and kind != Kind.WORKSHOP:
             raise GingerbreadError(node.line, f"`with priority` only works for a workshop, not a {kind}")
@@ -497,9 +496,19 @@ class _Emitter:
         items = ", ".join(_paren(self.expr(item), COND) for item in node.items)
         if kind in (Kind.LIST, Kind.SACK):
             value = f"[{items}]"
-        elif kind == Kind.CHIMNEY:
+        elif kind in (Kind.CHIMNEY, Kind.GARLAND):
             self.imports.add("from collections import deque")
             value = f"deque([{items}])" if node.items else "deque()"
+        elif kind == Kind.FAMILY:
+            self.helpers.add("Family")
+            value = f"Family([{items}])" if node.items else "Family()"
+        elif kind == Kind.ROADS:
+            if node.items:
+                raise GingerbreadError(
+                    node.line, f"a map of roads cannot hold items; write `Add a road from A to B to {node.name}.`"
+                )
+            self.imports.add("from collections import defaultdict")
+            value = "defaultdict(dict)"
         elif kind == Kind.SPAN:
             if len(node.items) != 2:
                 count = len(node.items)
@@ -564,9 +573,9 @@ class _Emitter:
             self.w.line(f"heapq.heappush({target}, {self.workshop_entry(node.value, node.priority)})")
         elif kind == Kind.LIST and node.end == "front":
             self.w.line(f"{target}.insert(0, {value})")
-        elif kind == Kind.CHIMNEY and node.end == "front":
+        elif kind in (Kind.CHIMNEY, Kind.GARLAND) and node.end == "front":
             self.w.line(f"{target}.appendleft({value})")
-        elif kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY) and node.end == "back":
+        elif kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY, Kind.GARLAND) and node.end == "back":
             self.w.line(f"{target}.append({value})")
         elif kind == Kind.STOCKING and node.end == "back":
             self.w.line(f"{target}.add({value})")
@@ -587,9 +596,9 @@ class _Emitter:
             self.w.line(f"{name} = {source}.pop()")
         elif kind == Kind.SACK:
             self.w.line(f"{name} = {source}.pop(0)")
-        elif kind == Kind.CHIMNEY and node.end in ("natural", "front"):
+        elif kind in (Kind.CHIMNEY, Kind.GARLAND) and node.end in ("natural", "front"):
             self.w.line(f"{name} = {source}.popleft()")
-        elif kind == Kind.CHIMNEY:
+        elif kind in (Kind.CHIMNEY, Kind.GARLAND):
             self.w.line(f"{name} = {source}.pop()")
         else:
             raise self.kind_error(node, verb, node.source, kind)
@@ -597,7 +606,7 @@ class _Emitter:
     def stmt_Remove(self, node: ast.Remove) -> None:
         kind = self.collection_kind(node, "Remove", node.source)
         source, value = self.name(node.source), self.expr(node.value).text
-        if kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY):
+        if kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY, Kind.GARLAND):
             self.w.line(f"{source}.remove({value})")
         elif kind == Kind.STOCKING:
             self.w.line(f"{source}.discard({value})")
@@ -618,6 +627,26 @@ class _Emitter:
             raise self.kind_error(node, "Add … to … in", node.target, kind)
         key, amount = self.expr(node.key).text, self.expr(node.amount).text
         self.w.line(f"{self.name(node.target)}[{key}] += {amount}")
+
+    # garland, family and map of roads (the checker makes sure each verb gets its kind)
+
+    def stmt_Rotate(self, node: ast.Rotate) -> None:
+        self.w.line(f"{self.name(node.target)}.rotate({self.expr(node.amount).text})")
+
+    def stmt_Join(self, node: ast.Join) -> None:
+        self.w.line(self.call(f"{self.name(node.family)}.join", node.first, node.second).text)
+
+    def stmt_AddRoad(self, node: ast.AddRoad) -> None:
+        """`r[a][b] = n`, then `r[b][a] = n` both ways, or else `r.setdefault(b, {})`, so that every
+        place is a key of the map (`the places of r` and the default moves of a search rely on it)."""
+        roads = self.name(node.roads)
+        a, b = self.expr(node.source).text, self.expr(node.dest).text
+        length = self.expr(node.length).text if node.length is not None else "1"
+        self.w.line(f"{roads}[{a}][{b}] = {length}")
+        if node.both_ways:
+            self.w.line(f"{roads}[{b}][{a}] = {length}")
+        else:
+            self.w.line(f"{roads}.setdefault({b}, {{}})")
 
     # control flow
 
@@ -754,6 +783,8 @@ class _Emitter:
         fields = search_fields(node)
         params = ", ".join(self.checked.py(inner, field) for field in fields)
         star = "*" if len(fields) > 1 else ""
+        default_roads = node.next_states is None and self.expr_kind(node.space) == Kind.ROADS
+        roads = self.grid(node.space) if default_roads else None
 
         self.scope = inner
         self.sub_comment(node.state)
@@ -762,6 +793,9 @@ class _Emitter:
             self.go_to_fields.append(len(fields))
             self.nested_def(f"{p}_next_states", params, lambda: self.block(node.next_states.body))
             self.go_to_fields.pop()
+        elif roads is not None:  # map of roads default: the places its roads lead to
+            moves = f"yield from {roads}[{params}]"
+            self.nested_def(f"{p}_next_states", params, lambda: self.w.line(moves))
         else:  # grid default: the neighbors of the place
             self.helpers.add("neighbors4")
             space = self.grid(node.space)
@@ -801,7 +835,7 @@ class _Emitter:
             starts.append(values[0].text if len(values) == 1 else f"({', '.join(_paren(v, COND) for v in values)})")
         self.w.line(f"{p}_starts = [{', '.join(starts)}]")
 
-        loop = _SearchLoop(p, star, bool(allowed), node)
+        loop = _SearchLoop(p, star, bool(allowed), node, roads)
         if node.goal == ast.GoalKind.EVERY_REACHABLE:
             self.imports.add("from collections import deque")
             lines = loop.flood_fill()
@@ -912,7 +946,7 @@ class _Emitter:
     def iteration(self, names, iterable: ast.Expr, min_prec: int) -> str:
         """The iterable of a loop or comprehension: `.items()` for a ledger/tally with two names."""
         code = self.expr(iterable)
-        if len(names) == 2 and self.expr_kind(iterable) in KEYED:
+        if len(names) == 2 and self.expr_kind(iterable) in PAIRED:
             return f"{_paren(code, ATOM)}.items()"
         return _paren(code, min_prec)
 
@@ -1160,6 +1194,8 @@ class _Emitter:
             Kind.LIST: "list",
             Kind.SACK: "list",
             Kind.CHIMNEY: "deque",
+            Kind.GARLAND: "deque",
+            Kind.FAMILY: "Family",
             Kind.SPAN: "tuple",
             Kind.STOCKING: "set",
             Kind.LEDGER: "dict",
@@ -1173,8 +1209,10 @@ class _Emitter:
             raise self.kind_error(node, "as a …", "the value", node.kind)
         if node.kind == Kind.TALLY:
             self.imports.add("from collections import Counter")
-        if node.kind == Kind.CHIMNEY:
+        if node.kind in (Kind.CHIMNEY, Kind.GARLAND):
             self.imports.add("from collections import deque")
+        if node.kind == Kind.FAMILY:
+            self.helpers.add("Family")
         return self.call(func, node.operand)
 
     # value forms
@@ -1235,10 +1273,10 @@ class _Emitter:
         return Code(f"{_paren(self.expr(node.source), ATOM)}[1:]")
 
     def expr_Copy(self, node: ast.Copy) -> Code:
-        if node.deep:
+        kind = self.expr_kind(node.operand)
+        if node.deep or kind == Kind.FAMILY:  # a family's groups live in its dicts
             self.imports.add("import copy")
             return self.call("copy.deepcopy", node.operand)
-        kind = self.expr_kind(node.operand)
         if kind == Kind.FLOORPLAN:
             return Code(f"[row[:] for row in {_paren(self.expr(node.operand), OR)}]")
         if kind in (Kind.UNKNOWN, Kind.SPAN):  # strings and tuples have no .copy()
@@ -1324,6 +1362,40 @@ class _Emitter:
     def expr_MostCommon(self, node: ast.MostCommon) -> Code:
         self.keyed(node, node.tally, "`the N most common in`", (Kind.TALLY,))
         return self.method(node.tally, "most_common", node.count)
+
+    # family and map of roads
+
+    def expr_Related(self, node: ast.Related) -> Code:
+        self.keyed(node, node.family, "`are related in`", (Kind.FAMILY,))
+        family = _paren(self.expr(node.family), ATOM)
+        first, second = (self.call(f"{family}.find", e) for e in (node.first, node.second))
+        return _binary("eq", first, second)
+
+    def expr_Groups(self, node: ast.Groups) -> Code:
+        self.keyed(node, node.family, "`the groups of`", (Kind.FAMILY,))
+        return self.method(node.family, "groups")
+
+    def expr_GroupCount(self, node: ast.GroupCount) -> Code:
+        self.keyed(node, node.family, "`the number of groups in`", (Kind.FAMILY,))
+        return Code(f"len({self.method(node.family, 'groups').text})")
+
+    def expr_RoadsFrom(self, node: ast.RoadsFrom) -> Code:
+        self.keyed(node, node.roads, "`the roads from`", (Kind.ROADS,))
+        return Code(f"list({_paren(self.expr(node.roads), ATOM)}[{self.expr(node.place).text}])")
+
+    def expr_RoadLength(self, node: ast.RoadLength) -> Code:
+        self.keyed(node, node.roads, "`the length of road`", (Kind.ROADS,))
+        roads = _paren(self.expr(node.roads), ATOM)
+        return Code(f"{roads}[{self.expr(node.source).text}][{self.expr(node.dest).text}]")
+
+    def expr_RoadPlaces(self, node: ast.RoadPlaces) -> Code:
+        self.keyed(node, node.roads, "`the places of`", (Kind.ROADS,))
+        return self.call("list", node.roads)
+
+    def expr_TopoOrder(self, node: ast.TopoOrder) -> Code:
+        self.keyed(node, node.roads, "`the order of … by dependencies`", (Kind.ROADS,))
+        self.helpers.add("topo_order")
+        return self.call("topo_order", node.roads)
 
     # sack and span (spans are inclusive `(lo, hi)` tuples)
 
@@ -1441,11 +1513,12 @@ class _SearchLoop:
     `p` is the search's Python name (the prefix of every loop variable) and `star` is `*` when states
     are tuples. Sub-sentences that were not given leave their part out: no `allowed` check without
     `Only where`/`Avoiding`, no goal check without `Stop when`, `+ 1` without `Every step costs`, the
-    plain cost as heap key without `Guessing by`.
+    plain cost as heap key without `Guessing by`. `roads` is the map of roads of a search that uses its
+    default moves: without `Every step costs`, a step then costs the road's length, inline.
     """
 
-    def __init__(self, p: str, star: str, allowed: bool, node: ast.Search) -> None:
-        self.p, self.star, self.allowed = p, star, allowed
+    def __init__(self, p: str, star: str, allowed: bool, node: ast.Search, roads: str | None = None) -> None:
+        self.p, self.star, self.allowed, self.roads = p, star, allowed, roads
         self.goal = node.stop_when is not None
         self.cost = node.cost is not None
         self.guess = node.guess is not None
@@ -1507,7 +1580,10 @@ class _SearchLoop:
         p = self.p
         start_key = self.call("guess", "s") if self.guess else "0"
         key = f"{p}_new + {self.call('guess', f'{p}_next')}" if self.guess else f"{p}_new"
-        step = self.call("step_cost", f"{p}_next") if self.cost else "1"
+        if self.cost:
+            step = self.call("step_cost", f"{p}_next")
+        else:
+            step = f"{self.roads}[{p}_state][{p}_next]" if self.roads else "1"
         allowed = [f"    if not {self.call('allowed', f'{p}_next')}:", "        continue"] if self.allowed else []
         body = [
             f"_, _, {p}_cost, {p}_state = heapq.heappop({p}_heap)",
