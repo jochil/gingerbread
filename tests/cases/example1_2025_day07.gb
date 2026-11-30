@@ -1,0 +1,31 @@
+This is the tale of day 7, 2025.
+The elves unwrapped the gifts as lines called rows.
+The position of "S" in the first of rows is called start.
+
+Part one:
+    A stocking called beams holds start.
+    0 is called splits.
+    For each row in rows:
+        A stocking called next-beams.
+        For each beam in beams:
+            If row at beam is "^":
+                Increase splits by 1.
+                Put beam minus 1 into next-beams.
+                Put beam plus 1 into next-beams.
+            Otherwise:
+                Put beam into next-beams.
+        beams is now next-beams.
+    Santa receives a star for splits.
+
+Part two:
+    A tally called timelines holds start.
+    For each row in rows:
+        A tally called next-timelines.
+        For each beam and ways in timelines:
+            If row at beam is "^":
+                Add ways to beam minus 1 in next-timelines.
+                Add ways to beam plus 1 in next-timelines.
+            Otherwise:
+                Add ways to beam in next-timelines.
+        timelines is now next-timelines.
+    Santa receives a star for the total of timelines.

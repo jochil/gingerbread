@@ -1,8 +1,930 @@
-"""Gingerbread emitter: CheckedProgram -> readable Python (see docs/SPEC.md)."""
+"""Gingerbread emitter: CheckedProgram -> readable Python (see docs/SPEC.md).
+
+`emit(checked, source_name)` returns the whole generated file. The emitter is a small line writer
+(`_Writer`) plus one method per AST class: `stmt_<Class>` writes the lines of a statement and
+`expr_<Class>` returns the Python text of an expression together with its Python precedence, so
+parentheses are added only where Python needs them (`_paren`).
+
+Names come from `checked.py(scope, name)` and kinds from `checked.kind(scope, name)`; the emitter never
+derives either itself. Helpers come from `helpers.REGISTRY`.
+"""
 
 import hashlib
+import keyword
+import re
+from contextlib import contextmanager
+
+from gingerbread import ast
+from gingerbread.ast import Format, Kind
+from gingerbread.errors import GingerbreadError
+from gingerbread.helpers import REGISTRY, closure
 
 
 def header_hash(body: str) -> str:
     """First 16 hex chars of SHA-256 over the UTF-8 bytes of `body` (line 3 to end of the file)."""
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+EDIT_NOTE = "# Edit freely: once this file changes, `gb build` stops overwriting it."
+
+MAIN_BLOCK = [
+    'if __name__ == "__main__":',
+    "    wd = os.path.dirname(os.path.realpath(__file__))",
+    '    name = sys.argv[1] if len(sys.argv) > 1 else "input"',
+    '    with open(os.path.join(wd, name), "r") as f:',
+    "        lines = f.readlines()",
+    "",
+    '    print("part1:", part1(lines.copy()))',
+    '    print("part2:", part2(lines.copy()))',
+]
+
+ALWAYS_IMPORTED = ("import os", "import sys")
+
+
+def emit(checked: ast.CheckedProgram, source_name: str) -> str:
+    """The generated Python file for `checked`; line 1 names `source_name` (e.g. "day07.gb")."""
+    return _Emitter(checked).file(source_name)
+
+
+def expression(checked: ast.CheckedProgram, scope: str, expr: ast.Expr) -> str:
+    """Python text of one expression as seen from `scope` (for tests and tools)."""
+    return _Emitter(checked, scope).expr(expr).text
+
+
+def format_imports(imports) -> list[str]:
+    """Import lines: `import x` sorted, then `from x import a, b` sorted and merged per module.
+
+    `os` and `sys` are always included (the main block uses them).
+    """
+    plain: set[str] = set(ALWAYS_IMPORTED)
+    from_names: dict[str, set[str]] = {}
+    for line in imports:
+        if line.startswith("from "):
+            module, _, names = line[len("from ") :].partition(" import ")
+            from_names.setdefault(module, set()).update(n.strip() for n in names.split(","))
+        else:
+            plain.add(line)
+    result = sorted(plain, key=lambda s: s[len("import ") :])
+    result += [f"from {module} import {', '.join(sorted(from_names[module]))}" for module in sorted(from_names)]
+    return result
+
+
+# --- Python precedence --------------------------------------------------------------------------------
+
+LAMBDA, COND, OR, AND, NOT, CMP, BOR, BXOR, BAND, SHIFT, ADD, MUL, UNARY, POW, ATOM = range(15)
+
+
+class Code:
+    """Python text of an expression and the precedence of its outermost operator."""
+
+    __slots__ = ("text", "prec")
+
+    def __init__(self, text: str, prec: int = ATOM):
+        self.text = text
+        self.prec = prec
+
+
+def _paren(code: Code, min_prec: int) -> str:
+    """`code` as an operand that needs at least `min_prec`; parenthesized only if it binds weaker."""
+    return f"({code.text})" if code.prec < min_prec else code.text
+
+
+# op -> (Python operator, precedence)
+BINARY = {
+    "or": ("or", OR),
+    "and": ("and", AND),
+    "eq": ("==", CMP),
+    "ne": ("!=", CMP),
+    "lt": ("<", CMP),
+    "gt": (">", CMP),
+    "le": ("<=", CMP),
+    "ge": (">=", CMP),
+    "in": ("in", CMP),
+    "not_in": ("not in", CMP),
+    "union": ("|", BOR),
+    "intersect": ("&", BAND),
+    "add": ("+", ADD),
+    "sub": ("-", ADD),
+    "difference": ("-", ADD),
+    "mul": ("*", MUL),
+    "floordiv": ("//", MUL),
+    "truediv": ("/", MUL),
+    "mod": ("%", MUL),
+    "pow": ("**", POW),
+}
+
+
+def _binary(op: str, left: Code, right: Code) -> Code:
+    """`left op right` with the parentheses Python needs (comparisons never chain by accident)."""
+    symbol, prec = BINARY[op]
+    if prec == POW:  # right-associative; the right operand may be unary (`2 ** -1`)
+        return Code(f"{_paren(left, ATOM)} ** {_paren(right, UNARY)}", POW)
+    if prec == CMP:
+        return Code(f"{_paren(left, CMP + 1)} {symbol} {_paren(right, CMP + 1)}", CMP)
+    return Code(f"{_paren(left, prec)} {symbol} {_paren(right, prec + 1)}", prec)
+
+
+def _neg(operand: Code) -> Code:
+    return Code(f"-{_paren(operand, UNARY)}", UNARY)
+
+
+def _pystr(value: str) -> str:
+    """A double-quoted Python string literal."""
+    out = []
+    for ch in value:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch == "\r":
+            out.append("\\r")
+        elif not ch.isprintable():
+            out.append(repr(ch)[1:-1])
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+# --- what is not emitted yet ----------------------------------------------------------------------------
+
+MILESTONE = {
+    **dict.fromkeys(
+        "Take Report ExprStmt ReadAs ForEachMatch Recipe Matches EveryMatch Top SpanRange SpanLength "
+        "Overlap Merged Call".split(),
+        "M2",
+    ),
+    **dict.fromkeys(
+        "Search ShortestWay PathOf DirectionCalled Flipped Columns PlaceWhere GridPlaces Neighbors".split(), "M3"
+    ),
+    **dict.fromkeys(
+        "Rotate Join AddRoad RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
+        "ForProduct ForWindows Related Groups GroupCount RoadsFrom RoadLength RoadPlaces TopoOrder "
+        "SmallestWhere PolygonArea PolygonInnerPoints".split(),
+        "M4",
+    ),
+}
+
+KIND_MILESTONE = {
+    Kind.SACK: "M2",
+    Kind.CHIMNEY: "M2",
+    Kind.WORKSHOP: "M2",
+    Kind.SPAN: "M2",
+    Kind.FLOORPLAN: "M3",
+    Kind.GARLAND: "M4",
+    Kind.FAMILY: "M4",
+    Kind.ROADS: "M4",
+}
+
+M1_COLLECTIONS = (Kind.LIST, Kind.STOCKING, Kind.LEDGER, Kind.TALLY)
+KEYED = (Kind.LEDGER, Kind.TALLY)  # iterate with .items() for two names
+
+DIRECTION_HELPERS = {d: d.upper().replace("-", "_") for d in ast.DIRECTIONS}
+FOUR_DIRECTIONS = ["NORTH", "EAST", "SOUTH", "WEST"]
+EIGHT_DIRECTIONS = ["NORTH", "NORTH_EAST", "EAST", "SOUTH_EAST", "SOUTH", "SOUTH_WEST", "WEST", "NORTH_WEST"]
+
+NUMBERS_RE = 'r"-?\\d+"'
+
+
+def _not_yet(node: ast.Node, what: str | None = None) -> GingerbreadError:
+    name = type(node).__name__
+    milestone = MILESTONE.get(name)
+    if what is None:
+        what = f"`{node.sentence}`" if node.sentence else name
+    if milestone:
+        return GingerbreadError(node.line, f"{what} ({name}) comes in {milestone}; the emitter cannot write it yet")
+    return GingerbreadError(node.line, f"the emitter cannot write {what} ({name})")
+
+
+# --- line writer ----------------------------------------------------------------------------------------
+
+
+class _Writer:
+    """Collects indented lines; `block()` indents and writes `pass` if the block got no code."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.depth = 0
+        self.code_lines = 0
+
+    def line(self, text: str) -> None:
+        self.lines.append("    " * self.depth + text)
+        if not text.startswith("#"):
+            self.code_lines += 1
+
+    @contextmanager
+    def block(self):
+        before = self.code_lines
+        self.depth += 1
+        try:
+            yield
+            if self.code_lines == before:
+                self.line("pass")
+        finally:
+            self.depth -= 1
+
+
+# --- the emitter ----------------------------------------------------------------------------------------
+
+
+class _Emitter:
+    def __init__(self, checked: ast.CheckedProgram, scope: str = ast.SHARED_SCOPE) -> None:
+        self.checked = checked
+        self.program = checked.program
+        self.scope = scope
+        self.imports: set[str] = set()
+        self.helpers: set[str] = set(checked.helpers_used or ())
+        self.w = _Writer()
+
+    # --- file shape ---
+
+    def file(self, source_name: str) -> str:
+        for recipe in self.program.recipes:
+            raise _not_yet(recipe, f"the recipe `{recipe.name}`")
+        functions = [self.parse_function(), self.part_function(1), self.part_function(2)]
+
+        used = closure(self.helpers)
+        for name in used:
+            self.imports.update(REGISTRY[name].imports)
+        constants = [REGISTRY[name].source for name in used if REGISTRY[name].is_constant]
+        helper_defs = [REGISTRY[name].source.split("\n") for name in used if not REGISTRY[name].is_constant]
+
+        out = format_imports(self.imports)
+        if constants:
+            out += ["", *constants]
+        for chunk in [*helper_defs, *functions, MAIN_BLOCK]:
+            out += ["", "", *chunk]
+        body = "\n".join(out) + "\n"
+        header = f"# Generated by Gingerbread from {source_name} · sha256:{header_hash(body)}\n{EDIT_NOTE}\n"
+        return header + body
+
+    def function(self, header: str, scope: str, write_body) -> list[str]:
+        self.scope = scope
+        self.w = _Writer()
+        self.w.line(header)
+        with self.w.block():
+            write_body()
+        return self.w.lines
+
+    def shared_names(self) -> str:
+        return ", ".join(self.checked.py(ast.SHARED_SCOPE, name) for name in self.checked.shared_names)
+
+    def parse_function(self) -> list[str]:
+        def body() -> None:
+            self.block(self.program.shared)
+            names = self.shared_names()
+            self.w.line(f"return {names}" if names else "return None")
+
+        return self.function("def parse(lines):", ast.SHARED_SCOPE, body)
+
+    def part_function(self, number: int) -> list[str]:
+        part = self.program.part(number)
+
+        def body() -> None:
+            if part is None:
+                self.w.line("return None")
+                return
+            names = self.shared_names()
+            if names:
+                self.w.line(f"{names} = parse(lines)")
+            self.block(part.body)
+
+        return self.function(f"def part{number}(lines):", ast.part_scope(number), body)
+
+    # --- statements ---
+
+    def block(self, body) -> None:
+        for stmt in body:
+            self.stmt(stmt)
+
+    def comment(self, node: ast.Node) -> None:
+        self.w.line(f"# [L{node.line}] {node.sentence}")
+
+    def stmt(self, node: ast.Stmt) -> None:
+        method = getattr(self, "stmt_" + type(node).__name__, None)
+        if method is None:
+            raise _not_yet(node)
+        if not isinstance(node, ast.Note):
+            self.comment(node)
+        method(node)
+
+    def stmt_Note(self, node: ast.Note) -> None:
+        self.w.line(f"# {node.text}" if node.text else "#")
+
+    def stmt_Unwrap(self, node: ast.Unwrap) -> None:
+        self.w.line(f"{self.name(node.name)} = {self.unwrap_text(node.format)}")
+
+    def unwrap_text(self, fmt: Format) -> str:
+        if fmt == Format.TEXT:
+            return '"".join(lines).rstrip("\\n")'
+        if fmt == Format.LINES:
+            return '[line.rstrip("\\n") for line in lines]'
+        if fmt == Format.BLOCKS:
+            self.helpers.add("split_blocks")
+            return "split_blocks(lines)"
+        if fmt == Format.NUMBERS:
+            self.imports.add("import re")
+            return f'[int(x) for x in re.findall({NUMBERS_RE}, "".join(lines))]'
+        if fmt == Format.NUMBER_LINES:
+            self.helpers.add("ints")
+            return "[ints(line) for line in lines]"
+        return '[list(line.rstrip("\\n")) for line in lines if line.strip()]'
+
+    def assign(self, name: str, value: ast.Expr) -> None:
+        self.w.line(f"{self.name(name)} = {self.expr(value).text}")
+
+    def stmt_Let(self, node: ast.Let) -> None:
+        self.assign(node.name, node.value)
+
+    def stmt_Assign(self, node: ast.Assign) -> None:
+        self.assign(node.name, node.value)
+
+    def stmt_Reassign(self, node: ast.Reassign) -> None:
+        self.assign(node.name, node.value)
+
+    def stmt_IndexAssign(self, node: ast.IndexAssign) -> None:
+        target = self.index(node.target, node.key, node).text
+        self.w.line(f"{target} = {self.expr(node.value).text}")
+
+    def stmt_Update(self, node: ast.Update) -> None:
+        symbol = {"increase": "+=", "decrease": "-=", "multiply": "*="}[node.op]
+        amount = self.expr(node.amount).text if node.amount is not None else "1"
+        self.w.line(f"{self.expr(node.target).text} {symbol} {amount}")
+
+    def stmt_Unpack(self, node: ast.Unpack) -> None:
+        names = ", ".join(self.name(n) for n in node.names)
+        self.w.line(f"{names} = {self.expr(node.value).text}")
+
+    def stmt_Swap(self, node: ast.Swap) -> None:
+        a, b = self.name(node.first), self.name(node.second)
+        self.w.line(f"{a}, {b} = {b}, {a}")
+
+    # collections (kinds from the checker; see spec Built-in data structures)
+
+    def stmt_Create(self, node: ast.Create) -> None:
+        kind = node.kind
+        if kind not in M1_COLLECTIONS:
+            raise self.kind_error(node, "creating", node.name, kind)
+        if node.priority is not None:
+            raise GingerbreadError(node.line, f"`with priority` only works for a workshop, not a {kind}")
+        if node.default is not None and kind != Kind.LEDGER:
+            raise GingerbreadError(node.line, f"`with default` only works for a ledger, not a {kind}")
+        items = ", ".join(self.expr(item).text for item in node.items)
+        if kind == Kind.LIST:
+            value = f"[{items}]"
+        elif kind == Kind.STOCKING:
+            value = f"{{{items}}}" if node.items else "set()"
+        elif kind == Kind.TALLY:
+            self.imports.add("from collections import Counter")
+            value = f"Counter([{items}])" if node.items else "Counter()"
+        else:
+            if node.items:
+                raise GingerbreadError(
+                    node.line, f"a ledger cannot hold items; write `{node.name} at KEY is now VALUE.` instead"
+                )
+            value = self.ledger_value(node.default)
+        self.w.line(f"{self.name(node.name)} = {value}")
+
+    def ledger_value(self, default: ast.Expr | None) -> str:
+        if default is None:
+            return "{}"
+        self.imports.add("from collections import defaultdict")
+        if isinstance(default, ast.Int) and default.value == 0:
+            return "defaultdict(int)"
+        if isinstance(default, ast.List) and not default.items:
+            return "defaultdict(list)"
+        return f"defaultdict(lambda: {self.expr(default).text})"
+
+    def stmt_Put(self, node: ast.Put) -> None:
+        verb = "Put … at the front of" if node.end == "front" else "Put … into"
+        kind = self.collection_kind(node, verb, node.target)
+        if node.priority is not None:
+            raise GingerbreadError(node.line, f"`with priority` only works for a workshop, not a {kind}")
+        target, value = self.name(node.target), self.expr(node.value).text
+        if kind == Kind.LIST and node.end == "front":
+            self.w.line(f"{target}.insert(0, {value})")
+        elif kind == Kind.LIST:
+            self.w.line(f"{target}.append({value})")
+        elif kind == Kind.STOCKING and node.end == "back":
+            self.w.line(f"{target}.add({value})")
+        else:
+            raise self.kind_error(node, verb, node.target, kind)
+
+    def stmt_Remove(self, node: ast.Remove) -> None:
+        kind = self.collection_kind(node, "Remove", node.source)
+        source, value = self.name(node.source), self.expr(node.value).text
+        if kind == Kind.LIST:
+            self.w.line(f"{source}.remove({value})")
+        elif kind == Kind.STOCKING:
+            self.w.line(f"{source}.discard({value})")
+        else:
+            self.w.line(f"del {source}[{value}]")
+
+    def stmt_Count(self, node: ast.Count) -> None:
+        kind = self.collection_kind(node, "Count", node.target)
+        if kind != Kind.TALLY:
+            raise self.kind_error(node, "Count", node.target, kind)
+        self.w.line(f"{self.name(node.target)}[{self.expr(node.value).text}] += 1")
+
+    def stmt_AddTo(self, node: ast.AddTo) -> None:
+        kind = self.collection_kind(node, "Add … to … in", node.target)
+        if kind not in KEYED:
+            raise self.kind_error(node, "Add … to … in", node.target, kind)
+        key, amount = self.expr(node.key).text, self.expr(node.amount).text
+        self.w.line(f"{self.name(node.target)}[{key}] += {amount}")
+
+    # control flow
+
+    def stmt_If(self, node: ast.If) -> None:
+        for i, branch in enumerate(node.branches):
+            if i > 0:
+                self.comment(branch)
+            self.w.line(f"{'if' if i == 0 else 'elif'} {self.expr(branch.cond).text}:")
+            with self.w.block():
+                self.block(branch.body)
+        if node.otherwise is not None:
+            self.comment(node.otherwise)
+            self.w.line("else:")
+            with self.w.block():
+                self.block(node.otherwise.body)
+
+    def loop(self, header: str, body) -> None:
+        self.w.line(header + ":")
+        with self.w.block():
+            self.block(body)
+
+    def stmt_While(self, node: ast.While) -> None:
+        cond = self.expr(node.cond)
+        text = f"not {_paren(cond, NOT)}" if node.negate else cond.text
+        self.loop(f"while {text}", node.body)
+
+    def stmt_ForEach(self, node: ast.ForEach) -> None:
+        names = ", ".join(self.name(n) for n in node.names)
+        source = self.iteration(node.names, node.iterable, LAMBDA)
+        if node.index_name is not None:
+            if len(node.names) > 1:
+                names = f"({names})"
+            self.loop(f"for {self.name(node.index_name)}, {names} in enumerate({source})", node.body)
+        else:
+            self.loop(f"for {names} in {source}", node.body)
+
+    def stmt_ForFromTo(self, node: ast.ForFromTo) -> None:
+        start, stop = self.expr(node.start).text, self.expr(node.stop)
+        if node.descending:
+            limit = _binary("sub", stop, Code("1")).text
+            self.loop(f"for {self.name(node.name)} in range({start}, {limit}, -1)", node.body)
+        else:
+            limit = _binary("add", stop, Code("1")).text
+            self.loop(f"for {self.name(node.name)} in range({start}, {limit})", node.body)
+
+    def stmt_ForBelow(self, node: ast.ForBelow) -> None:
+        self.loop(f"for {self.name(node.name)} in range({self.expr(node.limit).text})", node.body)
+
+    def stmt_Repeat(self, node: ast.Repeat) -> None:
+        if node.count is None:
+            self.loop("while True", node.body)
+        else:
+            self.loop(f"for _ in range({self.expr(node.count).text})", node.body)
+
+    def stmt_Stop(self, node: ast.Stop) -> None:
+        self.w.line("break")
+
+    def stmt_Skip(self, node: ast.Skip) -> None:
+        self.w.line("continue")
+
+    # output
+
+    def stmt_Answer(self, node: ast.Answer) -> None:
+        if self.scope == ast.SHARED_SCOPE:
+            raise GingerbreadError(node.line, "Santa only receives a star inside `Part one:` or `Part two:`")
+        self.w.line(f"return {self.expr(node.value).text}")
+
+    def stmt_Whisper(self, node: ast.Whisper) -> None:
+        self.w.line(f"print({', '.join(self.expr(v).text for v in node.values)})")
+
+    def stmt_Show(self, node: ast.Show) -> None:
+        self.helpers.add("show")
+        self.w.line(f"show({self.name(node.name)})")
+
+    # --- names and kinds ---
+
+    def name(self, name: str, line: int | None = None) -> str:
+        try:
+            return self.checked.py(self.scope, name)
+        except KeyError:
+            raise GingerbreadError(line or 0, f"I don't know the name {name}") from None
+
+    def name_kind(self, name: str) -> Kind:
+        try:
+            return self.checked.kind(self.scope, name)
+        except KeyError:
+            return Kind.UNKNOWN
+
+    def expr_kind(self, expr: ast.Expr) -> Kind:
+        """Kind of an expression when it is known statically, else Kind.UNKNOWN."""
+        if isinstance(expr, ast.Name):
+            return self.name_kind(expr.name)
+        if isinstance(expr, ast.AsKind):
+            return expr.kind
+        if isinstance(expr, ast.BinOp) and expr.op in ("intersect", "union", "difference"):
+            return Kind.STOCKING
+        return Kind.UNKNOWN
+
+    def collection_kind(self, node: ast.Node, verb: str, name: str) -> Kind:
+        """Kind of the collection a kind-dependent verb works on; errors for unknown or later kinds."""
+        kind = self.name_kind(name)
+        if kind == Kind.UNKNOWN:
+            raise GingerbreadError(
+                node.line,
+                f"`{verb}` depends on what {name} is. Tell me what {name} is, "
+                f"e.g. `A list called {name}.` or `Let {name} be … as a stocking.`",
+            )
+        if kind not in M1_COLLECTIONS:
+            raise self.kind_error(node, verb, name, kind)
+        return kind
+
+    def kind_error(self, node: ast.Node, verb: str, name: str, kind: Kind) -> GingerbreadError:
+        if kind in KIND_MILESTONE:
+            return GingerbreadError(node.line, f"`{verb}` on a {kind} ({name}) comes in {KIND_MILESTONE[kind]}")
+        return GingerbreadError(node.line, f"`{verb}` does not work on {name}, which is a {kind}")
+
+    def is_text(self, expr: ast.Expr) -> bool:
+        """True if `expr` is statically known to be a string (for `read as`)."""
+        if isinstance(expr, ast.Str):
+            return True
+        if isinstance(expr, ast.StringOp):
+            return expr.op in ("trim", "replace", "join")
+        if isinstance(expr, ast.Conversion):
+            return expr.op == "text"
+        if isinstance(expr, ast.Name):
+            unwrap = self.program.unwrap
+            rebound = self.scope != ast.SHARED_SCOPE and (self.scope, expr.name) in self.checked.kinds
+            return unwrap is not None and unwrap.format == Format.TEXT and unwrap.name == expr.name and not rebound
+        return False
+
+    # --- expressions ---
+
+    def expr(self, node: ast.Expr) -> Code:
+        method = getattr(self, "expr_" + type(node).__name__, None)
+        if method is None:
+            raise _not_yet(node, f"`{type(node).__name__}` in `{node.sentence}`")
+        return method(node)
+
+    def call(self, func: str, *args: ast.Expr | Code) -> Code:
+        texts = [_paren(a if isinstance(a, Code) else self.expr(a), COND) for a in args]
+        return Code(f"{func}({', '.join(texts)})")
+
+    def method(self, target: ast.Expr, name: str, *args: ast.Expr | Code) -> Code:
+        return self.call(f"{_paren(self.expr(target), ATOM)}.{name}", *args)
+
+    def lambda_key(self, key: ast.Expr) -> str:
+        return f"key=lambda it: {self.expr(key).text}"
+
+    def iteration(self, names, iterable: ast.Expr, min_prec: int) -> str:
+        """The iterable of a loop or comprehension: `.items()` for a ledger/tally with two names."""
+        code = self.expr(iterable)
+        if len(names) == 2 and self.expr_kind(iterable) in KEYED:
+            return f"{_paren(code, ATOM)}.items()"
+        return _paren(code, min_prec)
+
+    def comprehension(self, element: str, names, iterable: ast.Expr, where: ast.Expr | None) -> str:
+        targets = ", ".join(self.name(n) for n in names)
+        text = f"{element} for {targets} in {self.iteration(names, iterable, OR)}"
+        if where is not None:
+            text += f" if {_paren(self.expr(where), OR)}"
+        return text
+
+    # atoms
+
+    def expr_Name(self, node: ast.Name) -> Code:
+        return Code(self.name(node.name, node.line))
+
+    def expr_Int(self, node: ast.Int) -> Code:
+        return Code(str(node.value), UNARY if node.value < 0 else ATOM)
+
+    def expr_Str(self, node: ast.Str) -> Code:
+        return Code(_pystr(node.value))
+
+    def expr_Bool(self, node: ast.Bool) -> Code:
+        return Code("True" if node.value else "False")
+
+    def expr_Nothing(self, node: ast.Nothing) -> Code:
+        return Code("None")
+
+    def expr_It(self, node: ast.It) -> Code:
+        return Code("it")
+
+    def expr_Tuple(self, node: ast.Tuple) -> Code:
+        items = [_paren(self.expr(item), COND) for item in node.items]
+        return Code(f"({items[0]},)" if len(items) == 1 else f"({', '.join(items)})")
+
+    def expr_List(self, node: ast.List) -> Code:
+        return Code(f"[{', '.join(_paren(self.expr(item), COND) for item in node.items)}]")
+
+    # operators
+
+    def expr_BinOp(self, node: ast.BinOp) -> Code:
+        if node.op not in BINARY:
+            raise GingerbreadError(node.line, f"`is within` (spans) comes in M2: `{node.sentence}`")
+        return _binary(node.op, self.expr(node.left), self.expr(node.right))
+
+    def expr_UnaryOp(self, node: ast.UnaryOp) -> Code:
+        operand = self.expr(node.operand)
+        if node.op == "neg":
+            return _neg(operand)
+        if node.op == "not":
+            return Code(f"not {_paren(operand, NOT)}", NOT)
+        size = Code(f"len({_paren(operand, COND)})")
+        return _binary("eq" if node.op == "empty" else "gt", size, Code("0"))
+
+    def expr_Between(self, node: ast.Between) -> Code:
+        low, value, high = (_paren(self.expr(e), CMP + 1) for e in (node.low, node.value, node.high))
+        return Code(f"{low} <= {value} <= {high}", CMP)
+
+    def expr_Conditional(self, node: ast.Conditional) -> Code:
+        then = _paren(self.expr(node.then), OR)
+        cond = _paren(self.expr(node.cond), OR)
+        otherwise = _paren(self.expr(node.otherwise), COND)
+        return Code(f"{then} if {cond} else {otherwise}", COND)
+
+    # postfix forms
+
+    def index(self, target: ast.Expr, key: ast.Expr, node: ast.Node) -> Code:
+        """`target[key]`, or `grid[r][c]` for a floorplan place."""
+        kind = self.expr_kind(target)
+        if kind == Kind.STOCKING:
+            raise GingerbreadError(node.line, "`at` does not work on a stocking (a set has no positions)")
+        base = _paren(self.expr(target), ATOM)
+        if kind == Kind.FLOORPLAN:
+            if isinstance(key, ast.Tuple) and len(key.items) == 2:
+                row, col = (_paren(self.expr(item), COND) for item in key.items)
+            else:
+                place = _paren(self.expr(key), ATOM)
+                row, col = f"{place}[0]", f"{place}[1]"
+            return Code(f"{base}[{row}][{col}]")
+        return Code(f"{base}[{self.expr(key).text}]")
+
+    def expr_Index(self, node: ast.Index) -> Code:
+        return self.index(node.target, node.key, node)
+
+    def expr_Sorted(self, node: ast.Sorted) -> Code:
+        args = [_paren(self.expr(node.source), COND)]
+        if node.key is not None:
+            args.append(self.lambda_key(node.key))
+        if node.descending:
+            args.append("reverse=True")
+        return Code(f"sorted({', '.join(args)})")
+
+    def expr_Reversed(self, node: ast.Reversed) -> Code:
+        return Code(f"list({self.call('reversed', node.source).text})")
+
+    def expr_PairedWith(self, node: ast.PairedWith) -> Code:
+        return Code(f"list({self.call('zip', node.left, node.right).text})")
+
+    def expr_WithoutItem(self, node: ast.WithoutItem) -> Code:
+        source = _paren(self.expr(node.source), ATOM)
+        index = self.expr(node.index)
+        after = _binary("add", index, Code("1")).text
+        return Code(f"{source}[:{index.text}] + {source}[{after}:]", ADD)
+
+    def expr_ReadAsFormat(self, node: ast.ReadAsFormat) -> Code:
+        source = self.expr(node.source)
+        fmt = node.format
+        if self.is_text(node.source):
+            if fmt == Format.TEXT:
+                return source
+            if fmt == Format.NUMBERS:
+                self.imports.add("import re")
+                return Code(f"[int(x) for x in re.findall({NUMBERS_RE}, {_paren(source, COND)})]")
+            block = Code(f"{_paren(source, ATOM)}.splitlines()")
+        else:
+            block = source
+        if fmt == Format.TEXT:
+            return Code(f'"\\n".join({_paren(block, COND)})')
+        if fmt == Format.LINES:
+            return Code(f"list({_paren(block, COND)})")
+        if fmt == Format.BLOCKS:
+            self.helpers.add("split_blocks")
+            return Code(f"split_blocks({_paren(block, COND)})")
+        if fmt == Format.NUMBERS:
+            self.imports.add("import re")
+            return Code(f'[int(x) for x in re.findall({NUMBERS_RE}, "\\n".join({_paren(block, COND)}))]')
+        if fmt == Format.NUMBER_LINES:
+            self.helpers.add("ints")
+            return Code(f"[ints(line) for line in {_paren(block, OR)}]")
+        return Code(f"[list(line) for line in {_paren(block, OR)} if line.strip()]")
+
+    def expr_AsKind(self, node: ast.AsKind) -> Code:
+        func = {Kind.LIST: "list", Kind.STOCKING: "set", Kind.LEDGER: "dict", Kind.TALLY: "Counter"}.get(node.kind)
+        if func is None:
+            raise self.kind_error(node, "as a …", "the value", node.kind)
+        if node.kind == Kind.TALLY:
+            self.imports.add("from collections import Counter")
+        return self.call(func, node.operand)
+
+    # value forms
+
+    def expr_Aggregate(self, node: ast.Aggregate) -> Code:
+        func = {"sum": "sum", "product": "math.prod", "least": "min", "greatest": "max"}[node.func]
+        if func == "math.prod":
+            self.imports.add("import math")
+        if node.key is None:
+            return self.call(func, node.operand)
+        if node.func not in ("least", "greatest"):
+            raise GingerbreadError(node.line, f"`by` only works with the least or the greatest, not the {node.func}")
+        return Code(f"{func}({_paren(self.expr(node.operand), COND)}, {self.lambda_key(node.key)})")
+
+    def expr_Generator(self, node: ast.Generator) -> Code:
+        func = {"sum": "sum", "product": "math.prod", "least": "min", "greatest": "max", "list": "list", "set": "set"}
+        if node.agg == "product":
+            self.imports.add("import math")
+        element = _paren(self.expr(node.element), COND)
+        return Code(f"{func[node.agg]}({self.comprehension(element, node.names, node.iterable, node.where)})")
+
+    def expr_Size(self, node: ast.Size) -> Code:
+        return self.call("len", node.operand)
+
+    def expr_HowMany(self, node: ast.HowMany) -> Code:
+        kind = self.expr_kind(node.source)
+        if kind == Kind.TALLY:
+            return self.index(node.source, node.item, node)
+        if kind in (Kind.STOCKING, Kind.LEDGER):  # unique keys: 0 or 1
+            return Code(f"int({_binary('in', self.expr(node.item), self.expr(node.source)).text})")
+        return self.method(node.source, "count", node.item)
+
+    def expr_CountWhere(self, node: ast.CountWhere) -> Code:
+        return Code(f"sum({self.comprehension('1', node.names, node.iterable, node.cond)})")
+
+    def expr_AnyAll(self, node: ast.AnyAll) -> Code:
+        func = "any" if node.quantifier == "any" else "all"
+        cond = _paren(self.expr(node.cond), COND)
+        return Code(f"{func}({self.comprehension(cond, node.names, node.iterable, None)})")
+
+    def expr_Items(self, node: ast.Items) -> Code:
+        stop = _binary("add", self.expr(node.stop), Code("1")).text
+        return Code(f"{_paren(self.expr(node.source), ATOM)}[{self.expr(node.start).text}:{stop}]")
+
+    def expr_First(self, node: ast.First) -> Code:
+        source = _paren(self.expr(node.source), ATOM)
+        if node.count is None:
+            return Code(f"{source}[0]")
+        return Code(f"{source}[:{self.expr(node.count).text}]")
+
+    def expr_Last(self, node: ast.Last) -> Code:
+        source = _paren(self.expr(node.source), ATOM)
+        if node.count is None:
+            return Code(f"{source}[-1]")
+        return Code(f"{source}[{_neg(self.expr(node.count)).text}:]")
+
+    def expr_Rest(self, node: ast.Rest) -> Code:
+        return Code(f"{_paren(self.expr(node.source), ATOM)}[1:]")
+
+    def expr_Copy(self, node: ast.Copy) -> Code:
+        if node.deep:
+            self.imports.add("import copy")
+            return self.call("copy.deepcopy", node.operand)
+        kind = self.expr_kind(node.operand)
+        if kind == Kind.FLOORPLAN:
+            return Code(f"[row[:] for row in {_paren(self.expr(node.operand), OR)}]")
+        if kind == Kind.UNKNOWN:  # strings and tuples have no .copy()
+            self.imports.add("import copy")
+            return self.call("copy.copy", node.operand)
+        return self.method(node.operand, "copy")
+
+    def expr_MathFunc(self, node: ast.MathFunc) -> Code:
+        args = [self.expr(a) for a in node.args]
+        if node.func == "absolute":
+            return self.call("abs", *args)
+        if node.func == "sign":
+            x = args[0]
+            return _binary("sub", Code(f"({_binary('gt', x, Code('0')).text})"), Code(f"({_binary('lt', x, Code('0')).text})"))
+        if node.func == "distance":
+            p, q = (_paren(a, ATOM) for a in args)
+            return Code(f"abs({p}[0] - {q}[0]) + abs({p}[1] - {q}[1])", ADD)
+        self.imports.add("import math")
+        if node.func == "sqrt":
+            return self.call("math.isqrt", *args)
+        func = f"math.{node.func}"
+        if len(args) == 1:  # the gcd/lcm of a collection
+            return Code(f"{func}(*{_paren(args[0], COND)})")
+        return self.call(func, *args)
+
+    def expr_Conversion(self, node: ast.Conversion) -> Code:
+        if node.op in ("number_in", "numbers_in"):
+            self.helpers.add("ints")
+            numbers = self.call("ints", node.operand)
+            return Code(f"{numbers.text}[0]") if node.op == "number_in" else numbers
+        if node.op == "digits":
+            return Code(f"[int(c) for c in {self.call('str', node.operand).text}]")
+        return self.call("int" if node.op == "digit" else "str", node.operand)
+
+    def expr_StringOp(self, node: ast.StringOp) -> Code:
+        op, operands = node.op, node.operands
+        if op == "words":
+            return self.method(operands[0], "split")
+        if op == "characters":
+            return self.call("list", operands[0])
+        if op == "split":
+            return self.method(operands[0], "split", operands[1])
+        if op == "join":
+            items = _paren(self.expr(operands[0]), OR)
+            return Code(f"{_paren(self.expr(operands[1]), ATOM)}.join(str(v) for v in {items})")
+        if op == "replace":
+            return self.method(operands[0], "replace", operands[1], operands[2])
+        if op == "trim":
+            return self.method(operands[0], "strip")
+        if op == "starts_with":
+            return self.method(operands[0], "startswith", operands[1])
+        if op == "ends_with":
+            return self.method(operands[0], "endswith", operands[1])
+        if op == "position":
+            return self.method(operands[1], "index", operands[0])
+        return _binary("in", self.expr(operands[1]), self.expr(operands[0]))  # contains
+
+    def expr_Windows(self, node: ast.Windows) -> Code:
+        source = _paren(self.expr(node.source), ATOM)
+        var = "k"
+        while keyword.iskeyword(var) or _mentions(source, var):
+            var += "_"
+        size = _paren(self.expr(node.size), COND)
+        return Code(f"list(zip(*({source}[{var}:] for {var} in range({size}))))")
+
+    def keyed(self, node: ast.Node, operand: ast.Expr, what: str, kinds) -> None:
+        kind = self.expr_kind(operand)
+        if kind != Kind.UNKNOWN and kind not in kinds:
+            raise GingerbreadError(node.line, f"{what} does not work on a {kind}")
+
+    def expr_Keys(self, node: ast.Keys) -> Code:
+        self.keyed(node, node.operand, "`the keys of`", KEYED)
+        return self.call("list", node.operand)
+
+    def expr_Values(self, node: ast.Values) -> Code:
+        self.keyed(node, node.operand, "`the values of`", KEYED)
+        return Code(f"list({self.method(node.operand, 'values').text})")
+
+    def expr_Total(self, node: ast.Total) -> Code:
+        self.keyed(node, node.operand, "`the total of`", (Kind.TALLY,))
+        return self.method(node.operand, "total")
+
+    def expr_MostCommon(self, node: ast.MostCommon) -> Code:
+        self.keyed(node, node.tally, "`the N most common in`", (Kind.TALLY,))
+        return self.method(node.tally, "most_common", node.count)
+
+    # floorplan basics (the rest of the grid forms come in M3)
+
+    def grid(self, grid: ast.Expr) -> str:
+        return _paren(self.expr(grid), ATOM)
+
+    def expr_Height(self, node: ast.Height) -> Code:
+        return self.call("len", node.grid)
+
+    def expr_Width(self, node: ast.Width) -> Code:
+        return Code(f"len({self.grid(node.grid)}[0])")
+
+    def expr_Corner(self, node: ast.Corner) -> Code:
+        g = self.grid(node.grid)
+        vertical, horizontal = node.corner.split("-")
+        row = "0" if vertical == "top" else f"len({g}) - 1"
+        col = "0" if horizontal == "left" else f"len({g}[0]) - 1"
+        return Code(f"({row}, {col})")
+
+    def expr_Inside(self, node: ast.Inside) -> Code:
+        g, p = self.grid(node.grid), _paren(self.expr(node.place), ATOM)
+        return Code(f"0 <= {p}[0] < len({g}) and 0 <= {p}[1] < len({g}[0])", AND)
+
+    def expr_GridShows(self, node: ast.GridShows) -> Code:
+        cell = self.index(node.grid, node.place, node)
+        return _binary("eq", cell, self.expr(node.char))
+
+    def expr_Direction(self, node: ast.Direction) -> Code:
+        name = DIRECTION_HELPERS[node.name]
+        self.helpers.add(name)
+        return Code(name)
+
+    def expr_Directions(self, node: ast.Directions) -> Code:
+        names = EIGHT_DIRECTIONS if node.eight else FOUR_DIRECTIONS
+        self.helpers.update(names)
+        return Code(f"[{', '.join(names)}]")
+
+    def expr_Moved(self, node: ast.Moved) -> Code:
+        self.helpers.add("move")
+        args = [node.place, node.direction] + ([node.count] if node.count is not None else [])
+        return self.call("move", *args)
+
+    def expr_Turned(self, node: ast.Turned) -> Code:
+        if self.expr_kind(node.operand) == Kind.FLOORPLAN:
+            raise GingerbreadError(node.line, f"turning a floorplan comes in M3: `{node.sentence}`")
+        if node.way == "around":
+            d = _paren(self.expr(node.operand), ATOM)
+            return Code(f"(-{d}[0], -{d}[1])")
+        helper = "turn_left" if node.way == "left" else "turn_right"
+        self.helpers.add(helper)
+        return self.call(helper, node.operand)
+
+
+def _mentions(text: str, identifier: str) -> bool:
+    """True if `identifier` occurs in `text` as a whole word."""
+    return re.search(rf"(?<![\w.]){re.escape(identifier)}(?!\w)", text) is not None

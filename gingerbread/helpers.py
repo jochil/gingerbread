@@ -1,1 +1,117 @@
-"""Gingerbread helpers (stub, see docs/SPEC.md)."""
+"""Helper registry: the few helpers generated day files need (see docs/SPEC.md, Code generation rules).
+
+Each helper is the exact source text the emitter copies into a day file, its dependencies on other
+helpers, and the imports it needs (written like the import lines themselves, e.g. `"import re"` or
+`"from collections import deque"`). The emitter copies only the helpers a program uses, plus their
+dependencies, in the order of `REGISTRY` below.
+
+Layout rule (so the file shape of the spec's Example 2 comes out right): constants are one-line
+helpers and are written first, as one block without blank lines; functions follow, each separated
+by two blank lines. Keep constants before functions in `REGISTRY`, and keep every constant's
+dependencies above it.
+
+The checker reads the keys of `REGISTRY` for name hygiene (a user name that equals a helper name gets
+a trailing underscore).
+"""
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Helper:
+    """One helper: its source (no trailing newline), other helpers it uses, and its import lines."""
+
+    source: str
+    deps: list[str] = field(default_factory=list)
+    imports: list[str] = field(default_factory=list)
+
+    @property
+    def is_constant(self) -> bool:
+        """Constants (`TIE = ...`) are grouped in one block; everything else is a `def`/`class`."""
+        return not self.source.startswith(("def ", "class ", "@"))
+
+
+def _direction(name: str, vector: tuple[int, int]) -> Helper:
+    return Helper(f"{name} = {vector!r}")
+
+
+# --- the registry, in emission order: constants first, then functions --------------------------------
+
+REGISTRY: dict[str, Helper] = {
+    # constants
+    "TIE": Helper("TIE = itertools.count()", imports=["import itertools"]),
+    "NORTH": _direction("NORTH", (-1, 0)),
+    "NORTH_EAST": _direction("NORTH_EAST", (-1, 1)),
+    "EAST": _direction("EAST", (0, 1)),
+    "SOUTH_EAST": _direction("SOUTH_EAST", (1, 1)),
+    "SOUTH": _direction("SOUTH", (1, 0)),
+    "SOUTH_WEST": _direction("SOUTH_WEST", (1, -1)),
+    "WEST": _direction("WEST", (0, -1)),
+    "NORTH_WEST": _direction("NORTH_WEST", (-1, -1)),
+    # grid functions (M3; only the simple ones are emitted so far)
+    "move": Helper(
+        "def move(p, d, n=1):\n"
+        "    return (p[0] + d[0] * n, p[1] + d[1] * n)"
+    ),
+    "turn_left": Helper(
+        "def turn_left(d):\n"
+        "    return (-d[1], d[0])"
+    ),
+    "turn_right": Helper(
+        "def turn_right(d):\n"
+        "    return (d[1], -d[0])"
+    ),
+    "neighbors4": Helper(
+        "def neighbors4(grid, p):\n"
+        "    result = []\n"
+        "    for d in (NORTH, EAST, SOUTH, WEST):\n"
+        "        q = move(p, d)\n"
+        "        if 0 <= q[0] < len(grid) and 0 <= q[1] < len(grid[0]):\n"
+        "            result.append(q)\n"
+        "    return result",
+        deps=["NORTH", "EAST", "SOUTH", "WEST", "move"],
+    ),
+    # input and output (M1)
+    "split_blocks": Helper(
+        "def split_blocks(lines):\n"
+        "    blocks = [[]]\n"
+        "    for line in lines:\n"
+        "        line = line.strip()\n"
+        "        if line:\n"
+        "            blocks[-1].append(line)\n"
+        "        elif blocks[-1]:\n"
+        "            blocks.append([])\n"
+        "    if not blocks[-1]:\n"
+        "        blocks.pop()\n"
+        "    return blocks"
+    ),
+    "ints": Helper(
+        "def ints(s):\n"
+        '    return [int(x) for x in re.findall(r"-?\\d+", s)]',
+        imports=["import re"],
+    ),
+    "show": Helper(
+        "def show(x):\n"
+        "    if isinstance(x, list) and x and all(isinstance(row, list) for row in x):\n"
+        '        print("\\n".join("".join(str(c) for c in row) for row in x))\n'
+        "    else:\n"
+        "        print(x)"
+    ),
+}
+
+
+def closure(names, registry: dict[str, Helper] | None = None) -> list[str]:
+    """`names` plus every helper they depend on (transitively), in registry order.
+
+    Raises KeyError for a name that is not in the registry.
+    """
+    registry = REGISTRY if registry is None else registry
+    needed: set[str] = set()
+    todo = list(names)
+    while todo:
+        name = todo.pop()
+        if name in needed:
+            continue
+        needed.add(name)
+        todo.extend(registry[name].deps)
+    return [name for name in registry if name in needed]
