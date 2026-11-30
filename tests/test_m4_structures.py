@@ -114,8 +114,10 @@ def test_rotate_needs_a_garland():
     error = error_of("A list called xs.\nRotate xs by 1.")
     assert error.line == 5
     assert "only works on a garland" in error.message and "xs is a list" in error.message
-    error = error_of("Let xs be rows.\nLet ys be xs sorted.\nRotate ys by 1.")
+    error = error_of("Let xs be rows.\nLet ys be the rest of xs.\nRotate ys by 1.")
     assert error.line == 6 and "unknown kind" in error.message
+    error = error_of("Let xs be rows.\nLet ys be xs sorted.\nRotate ys by 1.")
+    assert error.line == 6 and "ys is a list" in error.message
 
 
 # --- family -------------------------------------------------------------------------------------------------

@@ -90,7 +90,7 @@ Santa receives a star for xs.
 """
     )
     assert error.line == 5
-    assert "line 7" in error.message and "something else on some paths" in error.message
+    assert "line 7" in error.message and "a value whose kind Gingerbread cannot tell" in error.message
 
 
 def test_the_change_in_a_part_of_a_shared_name_is_found():
@@ -139,12 +139,12 @@ def test_a_fixpoint_whose_name_becomes_unknown_keeps_the_safe_deep_copy(tmp_path
         """
 A list called xs holds 3, 1, 2.
 Repeat until xs stops changing:
-    Let xs be xs sorted.
+    Let xs be the rest of xs.
 Santa receives a star for xs.
 """
     )
     assert "xs_before = copy.deepcopy(xs)" in python
-    assert run(python, tmp_path) == "part1: [1, 2, 3]\npart2: None\n"
+    assert run(python, tmp_path) == "part1: []\npart2: None\n"
 
 
 # --- Add … to … in on a ledger without a default -----------------------------------------------------------
@@ -194,3 +194,19 @@ Santa receives a star for [l at "a", t at "b"].
 """
     )
     assert run(python, tmp_path) == "part1: [6, 3]\npart2: None\n"
+
+
+def test_rebinding_with_a_sorted_list_keeps_the_kind():
+    from gingerbread import cli
+    src = (
+        "The elves unwrapped the gifts as lines called rows.\n\n"
+        "Part one:\n"
+        "    A list called xs.\n"
+        "    Put 2 into xs.\n"
+        "    Put 1 into xs.\n"
+        "    Let xs be xs sorted.\n"
+        "    Put 3 into xs.\n"
+        "    Let xs be xs reversed.\n"
+        "    Santa receives a star for xs.\n"
+    )
+    assert "xs = sorted(xs)" in cli.transpile(src, "day01.gb")

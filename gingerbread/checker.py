@@ -330,7 +330,7 @@ class _Checker:
             history = self.kind_history[(owner, name)]
             changes = [at for at, kind in history if kind is not used]
             other = next((at for at in changes if at > line), changes[-1] if changes else history[-1][0])
-            what = f"a {_kind_label(final)}" if final is not UNKNOWN else "something else on some paths"
+            what = f"a {_kind_label(final)}" if final is not UNKNOWN else "a value whose kind Gingerbread cannot tell"
             raise _error(
                 line,
                 f"{name} is a {_kind_label(used)} here, but line {other} makes it {what}; "
@@ -613,8 +613,8 @@ class _Checker:
                 return ast.Kind.STOCKING
             case ast.SpanRange() | ast.Overlap():
                 return ast.Kind.SPAN  # the overlap may also be `nothing`
-            case ast.Merged():
-                return ast.Kind.LIST
+            case ast.Merged() | ast.Sorted() | ast.Reversed() | ast.PairedWith() | ast.Windows():
+                return ast.Kind.LIST  # emitted as sorted(...), list(reversed(...)), list(zip(...))
             case ast.Flipped(grid=grid) | ast.Columns(grid=grid) | ast.Turned(operand=grid):
                 # a new grid from a known floorplan (`turned` on anything else turns a direction)
                 if self._expr_kind(grid) is ast.Kind.FLOORPLAN:
