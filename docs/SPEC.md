@@ -890,5 +890,9 @@ Things to notice: the helpers sit above the main block; every search variable is
 | `Part two is like part one, but:` | Not now. Use recipes and shared setup; revisit after the first week of puzzles. |
 | Narrators | Keep the list: elves, Santa, the Historian, Rudolph, they, we. (I was dropped after review so i works as a name.) |
 | Linear-equation solver | No built-in. For those puzzles, edit the generated Python. |
+| Stage API | `lexer.lex(source) -> list[Sentence]`; `parser.parse(sentences) -> ast.Program`; `checker.check(program, source_path=None) -> ast.CheckedProgram`; `emit.emit(checked, source_name) -> str`; `cli.transpile(source, source_name)` chains them. Each stage can be called and tested on its own, and `gb check` stops after `check`. |
+| Where `CheckedProgram` lives | In `ast.py`, next to the nodes, so checker and emitter can be built in parallel against one contract file. |
+| Error reporting | Every stage raises `errors.GingerbreadError` (line, message, column, suggestions). In M1 the first error wins. Warnings (e.g. header vs. folder) go into `CheckedProgram.warnings`. That keeps one error type that M2 suggestions can extend. |
+| Hash function | One implementation: `emit.header_hash(body: str) -> str`, where `body` is the text from the start of line 3 to the end of the file. The CLI imports it to verify, so the rule is defined once. |
 
 **Later:** syntax highlighting and an LSP for `.gb`; a REPL (`gb play`); a native backend (bytecode VM or Cranelift) reusing `ast.py` and `checker.py`, if PyPy ever gets too slow.
