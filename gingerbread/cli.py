@@ -173,16 +173,60 @@ def cmd_run(day: Day, args) -> int:
 
 
 def run_python(day: Day, input_name: str, trace: bool = False) -> int:
-    """Run dayNN.py on `input_name` in the day folder, streaming its output live.
+    """Run dayNN.py on `input_name` in the day folder and return its exit code.
 
-    Seams for later milestones: `--pypy` (M4) swaps the command; mapping a
-    traceback to `# [Ln]` lines (M3) wraps this call, and `--trace` turns that off.
+    Stdout streams live; stderr is captured so a crash can be reported as the
+    `.gb` sentence that caused it (see `report_crash`). `--pypy` (M4) swaps the command.
     """
     command = [sys.executable, day.py.name, input_name]
+    child = subprocess.Popen(command, cwd=day.folder, stderr=subprocess.PIPE, text=True, errors="replace")
     try:
-        return subprocess.run(command, cwd=day.folder).returncode
-    except KeyboardInterrupt:
+        _, stderr = child.communicate()
+    except KeyboardInterrupt:  # the child got the Ctrl-C too
+        child.kill()
+        child.wait()
         return 130
+    if child.returncode == 0:
+        sys.stderr.write(stderr)
+    else:
+        sys.stderr.write(report_crash(day, stderr, trace))
+    return child.returncode
+
+
+FRAME_RE = re.compile(r'^  File "(?P<file>[^"]+)", line (?P<line>\d+)', re.MULTILINE)
+SENTENCE_RE = re.compile(r"^\s*# \[L(?P<line>\d+)\] (?P<sentence>.*)$")
+
+
+def report_crash(day: Day, stderr: str, trace: bool = False) -> str:
+    """Turn a child's traceback into `dayNN.gb line N: <sentence>` + the exception line.
+
+    Uses the deepest traceback frame in dayNN.py and the nearest `# [Ln]` comment
+    at or above its line. With `trace`, the full traceback comes first. Returns
+    `stderr` unchanged if there is no such frame or comment.
+    """
+    frames = [m for m in FRAME_RE.finditer(stderr) if Path(m["file"]).name == day.py.name]
+    lines = stderr.rstrip("\n").splitlines()
+    if "Traceback (most recent call last):" not in stderr or not frames or not lines:
+        return stderr
+    found = _sentence_above(day.py, int(frames[-1]["line"]))
+    if found is None:
+        return stderr
+    gb_line, sentence = found
+    report = f"{day.gb.name} line {gb_line}: {sentence}\n{lines[-1]}\n"
+    return stderr + report if trace else report
+
+
+def _sentence_above(path: Path, line: int) -> tuple[int, str] | None:
+    """The `(n, sentence)` of the nearest `# [Ln] sentence` comment at or above `line`."""
+    try:
+        source = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for text in reversed(source[:line]):
+        match = SENTENCE_RE.match(text)
+        if match:
+            return int(match["line"]), match["sentence"]
+    return None
 
 
 def cmd_check(day: Day, args) -> int:
@@ -354,7 +398,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands["build"].add_argument("--force", action="store_true", help="overwrite a hand-edited or hand-written dayNN.py")
     for name in ("run", "watch"):
         commands[name].add_argument("--example", type=int, metavar="N", help="run on input_exampleN instead of input")
-    commands["run"].add_argument("--trace", action="store_true", help="show the full Python traceback (from M3)")
+    commands["run"].add_argument("--trace", action="store_true", help="also show the full Python traceback when dayNN.py crashes")
     commands["watch"].set_defaults(trace=False)
     new = sub.add_parser("new", help="create YEAR/dayNN from template.gb with input and examples via aocd, then build")
     new.add_argument("year", type=int)
