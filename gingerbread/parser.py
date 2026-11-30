@@ -1462,7 +1462,9 @@ class _Parser:
         n = _narrator_length(c.toks[c.i :])
         if n and c.word(n) in ("receive", "receives", "received") and c.word(n - 1) != "santa":
             raise _Fail(c.end, "only Santa receives stars: write 'Santa receives a star for VALUE.'", c.peek())
-        c.need("santa", "receives")
+        c.need("santa")
+        if not (c.accept("receives") or c.accept("received")):
+            raise _Fail(-1, "")
         c.accept_article()
         c.expect("star", "for", after="in 'Santa receives a star for VALUE'")
         value = self.expr(c)

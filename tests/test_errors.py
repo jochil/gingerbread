@@ -153,7 +153,6 @@ def test_at_least_20_wrong_sentences():
     assert len({w[0] for w in WRONG}) >= 20
 
 
-@pytest.mark.xfail(strict=True, reason="the lexer rejects '=' before the parser sees the sentence (lexer.py)")
 def test_let_with_equals_sign():
     err = cli_error("Let x = 3.\n")
     assert err.line == 1
@@ -297,3 +296,9 @@ def test_cli_pipeline_error_shows_suggestions():
     text = err.format("day07.gb")
     assert text.startswith("day07.gb line 3: expected 'into NAME' or 'at the front of NAME' after the value")
     assert text.splitlines()[1] == '    "Put X into NAME."'
+
+
+def test_santa_received_a_star_is_the_answer_sentence():
+    from gingerbread import lexer, parser
+    program = parser.parse(lexer.lex("Part one:\n    Santa received a star for 3.\n"))
+    assert type(program.parts[0].body[0]).__name__ == "Answer"

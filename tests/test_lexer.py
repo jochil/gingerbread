@@ -190,7 +190,7 @@ def test_all_symbols():
 
 
 def test_unknown_character_is_an_error_with_column():
-    err = lex_error("Let x be 1 = 2.\n")
+    err = lex_error("Let x be 1 ; 2.\n")
     assert (err.line, err.column) == (1, 12)
 
 
