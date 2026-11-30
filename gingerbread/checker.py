@@ -674,14 +674,25 @@ class _Checker:
     _stmt_Skip = _stmt_Stop
 
     def _stmt_If(self, stmt: ast.If) -> None:
+        """Each branch starts from the names before the `If`; afterwards the branches are merged.
+
+        Pattern captures (`If row matches "{a}-{b}":`) bind inside their branch only (spec: Strings):
+        a capture that was not bound before the `If` is dropped when the branch ends, so reading it
+        later is the usual "I don't know NAME yet" error. A name bound before the `If` stays.
+        Captures are never shared names, since `parse()` could not return a name that may be unbound.
+        """
         before = dict(self.frame.env)
         outcomes = []
         for branch in stmt.branches:
             self.frame.env = dict(before)
             self._expr(branch.cond)
-            for name in _captures(branch.cond):
-                self._assign(name, UNKNOWN, branch.line)
+            captures = _captures(branch.cond)
+            for name in captures:
+                self._assign(name, UNKNOWN, branch.line, export=False)
             self._block(branch.body)
+            for name in captures:
+                if name not in before:
+                    self.frame.env.pop(name, None)
             outcomes.append(self.frame.env)
         self.frame.env = dict(before)
         if stmt.otherwise is not None:
