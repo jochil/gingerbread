@@ -1381,9 +1381,12 @@ class _Emitter:
             self.helpers.add("ints")
             numbers = self.call("ints", node.operand)
             return Code(f"{numbers.text}[0]") if node.op == "number_in" else numbers
+        if node.op == "whole_numbers_in":
+            self.imports.add("import re")
+            return Code(f'[int(x) for x in re.findall(r"\\d+", {self.arg(node.operand)})]')
         if node.op == "digits":
             return Code(f"[int(c) for c in {self.call('str', node.operand).text}]")
-        return self.call("int" if node.op == "digit" else "str", node.operand)
+        return self.call("int" if node.op in ("digit", "number_of") else "str", node.operand)
 
     def expr_StringOp(self, node: ast.StringOp) -> Code:
         op, operands = node.op, node.operands
@@ -1755,7 +1758,7 @@ def _hashable(expr: ast.Expr, names: frozenset[str]) -> bool:
         case ast.Conditional(then=then, otherwise=otherwise):
             return _hashable(then, names) and _hashable(otherwise, names)
         case ast.Conversion(op=op):
-            return op in ("number_in", "digit", "text")
+            return op in ("number_in", "number_of", "digit", "text")
         case ast.StringOp(op=op):
             return op not in ("words", "characters", "split")
         case ast.Aggregate(func=func) | ast.Generator(agg=func):

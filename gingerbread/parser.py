@@ -684,6 +684,8 @@ class _Parser:
             c.i += 1
             if c.accept("not", "in"):
                 return A.BinOp("not_in", left, self.sum_(c), **p)
+            if c.accept("not", "inside"):
+                return A.UnaryOp("not", A.Inside(left, self.sum_(c), **p), **p)
             if c.accept("not", "empty"):
                 return A.UnaryOp("not_empty", left, **p)
             if c.accept("not"):
@@ -2011,8 +2013,10 @@ VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] 
     (("deep", "copy", "of"), lambda s, c: A.Copy(s.operand(c), True, **c.pos)),
     (("copy", "of"), lambda s, c: A.Copy(s.operand(c), **c.pos)),
     (("number", "of", "groups", "in"), _op(A.GroupCount)),
+    (("number", "of"), _op(A.Conversion, "number_of")),  # after `number of groups in`: the longer head wins
     (("number", "in"), _op(A.Conversion, "number_in")),
     (("numbers", "in"), _op(A.Conversion, "numbers_in")),
+    (("whole", "numbers", "in"), _op(A.Conversion, "whole_numbers_in")),
     (("length", "of", "road", "from"), lambda s, c: s.road_length(c)),
     (("length", "of"), _op(A.SpanLength)),
     (("inner", "points", "of", "polygon"), _op(A.PolygonInnerPoints)),

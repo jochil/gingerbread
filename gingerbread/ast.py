@@ -90,6 +90,7 @@ and emitter (consumes `CheckedProgram`). It contains no parsing or emitting logi
 # E matches "PAT"                         [5]       Matches
 # G shows E at P                          [5]       GridShows
 # P is inside G                           [5]       Inside
+# P is not inside G                       [5]       UnaryOp("not", Inside)
 # A and B are related in F                [5]       Related
 # s starts with / ends with / contains x  [5]       StringOp
 # plus minus times divided (exactly) by modulo to the power of      [6-8]  BinOp
@@ -118,7 +119,7 @@ and emitter (consumes `CheckedProgram`). It contains no parsing or emitting logi
 # the rest of E / the top of E                      Rest / Top
 # a [deep] copy of E                                Copy
 # the absolute|sign|square root|gcd|lcm of …, the distance from P to Q    MathFunc
-# the number in|numbers in|digits of|digit of|text of E                  Conversion
+# the number in|numbers in|whole numbers in|number of|digits of|digit of|text of E   Conversion
 # the words of / the characters of / the position of x in s              StringOp
 # the keys of / the values of E                     Keys / Values
 # the total of E / the N most common in E           Total / MostCommon
@@ -261,10 +262,12 @@ STRING_OPS: dict[str, tuple[str, ...]] = {
     "contains": ("s", "item"),          # s contains "x"              "x" in s
 }  # fmt: skip
 
-type ConversionOp = Literal["number_in", "numbers_in", "digits", "digit", "text"]
+type ConversionOp = Literal["number_in", "numbers_in", "whole_numbers_in", "number_of", "digits", "digit", "text"]
 CONVERSION_OPS = frozenset({
     "number_in",   # the number in s    first int in s
     "numbers_in",  # the numbers in s   all ints in s
+    "whole_numbers_in",  # the whole numbers in s   all unsigned ints in s ("11-22" -> [11, 22])
+    "number_of",   # the number of s    int(s) for the whole string
     "digits",      # the digits of n
     "digit",       # the digit of s     int(s) for one character
     "text",        # the text of x      str(x)
@@ -1213,7 +1216,8 @@ class MathFunc(Expr):
 
 @dataclass(frozen=True, slots=True)
 class Conversion(Expr):
-    """`the number in s`, `the numbers in s`, `the digits of n`, `the digit of s`, `the text of x` (CONVERSION_OPS)."""
+    """`the number in s`, `the numbers in s`, `the whole numbers in s`, `the number of s`, `the digits of n`,
+    `the digit of s`, `the text of x` (CONVERSION_OPS)."""
 
     op: ConversionOp
     operand: Expr
