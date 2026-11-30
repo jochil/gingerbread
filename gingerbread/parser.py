@@ -988,6 +988,55 @@ class _Parser:
 
     # --- statement forms (tried in the order of STATEMENT_FORMS) ---------------------------------
 
+# --- program-level forms ---------------------------------------------------------------------
+
+    def s_header(self, c: _Cursor) -> A.Header:
+        """`This is [the] tale of day N, YEAR.`"""
+        c.need("this", "is")
+        c.accept_article()
+        c.need("tale")
+        c.expect("of", "day", after="in 'This is the tale of day N, YEAR.'")
+        day = self.int_value(c, "the day number")
+        c.expect_sym(",", after="between the day and the year")
+        year = self.int_value(c, "the year")
+        self.end(c)
+        return A.Header(day, year, **c.pos)
+
+    def s_unwrap(self, c: _Cursor) -> A.Unwrap:
+        """`[NARR] unwrapped [the] gifts as FORMAT called NAME.` (after a narrator the verb is `unwrap`)"""
+        if c.word() not in ("unwrap", "unwrapped"):
+            _no_match()
+        c.i += 1
+        c.accept_article()
+        c.expect("gifts", after="in 'The elves unwrapped the gifts as FORMAT called NAME.'")
+        c.expect("as", after="after 'the gifts'")
+        fmt = self.format(c)
+        c.expect("called", after="after the format")
+        name = self.name(c)
+        self.end(c)
+        return A.Unwrap(fmt, name, **c.pos)
+
+    def s_part(self, c: _Cursor) -> _Opener:
+        """`Part INT:` (one/two are INT already), INT is 1 or 2."""
+        c.need("part")
+        start = c.i
+        number = self.int_value(c, "'one' or 'two'")
+        if number not in (1, 2):
+            c.i = start
+            c.fail("there are only Part one and Part two")
+        self.open(c)
+        p = c.pos
+        return _Opener("part", lambda body: A.Part(number, body, **p))
+
+    def s_recipe(self, c: _Cursor) -> _Opener:
+        """`To WORDS prep params[, remembering]:`"""
+        h = self.recipe_header(c)
+        self.open(c)
+        p = c.pos
+        return _Opener("recipe", lambda body: A.Recipe(h.words, h.prep, h.params, h.remembering, body, **p))
+
+    # --- variables -------------------------------------------------------------------------------
+
     def s_let(self, c: _Cursor) -> A.Stmt:
         """`Let NAME be EXPR.` (`… be EXPR as a KIND.` gives Let(value=AsKind), see ast.py)"""
         c.need("let")
@@ -997,10 +1046,503 @@ class _Parser:
         self.end(c)
         return A.Let(name, value, **c.pos)
 
+    def s_reassign(self, c: _Cursor) -> A.Stmt:
+        """`NAME is now EXPR.` / `POSTFIX at SUM is now EXPR.` (IndexAssign)"""
+        k = c.find("is", "now")
+        if k is None or k == c.i:
+            _no_match()
+        if k - c.i == 1:
+            name = self.name(c)
+            c.i = k + 2
+            value = self.expr(c)
+            self.end(c)
+            return A.Reassign(name, value, **c.pos)
+        # TARGET at KEY: try each `at` outside brackets, the last one first
+        ats = [j for j in range(c.i, k) if c.toks[j].kind == WORD and c.toks[j].value == "at"]
+        start = c.i
+        for j in reversed(ats):
+            c.i = start
+            try:
+                target = self.whole(c, j, self.postfix)
+                c.i = j + 1
+                key = self.whole(c, k, self.sum_)
+            except _Fail:
+                continue
+            c.i = k + 2
+            value = self.expr(c)
+            self.end(c)
+            return A.IndexAssign(target, key, value, **c.pos)
+        c.i = start
+        if not ats:
+            self.name(c)
+            c.fail("only a name or 'VALUES at KEY' can be changed with 'is now'")
+        self.whole(c, k, self.postfix)  # reports the problem in the target
+        c.fail("only a name or 'VALUES at KEY' can be changed with 'is now'")
+
+    def s_assign(self, c: _Cursor) -> A.Stmt:
+        """`EXPR is called NAME.`"""
+        if not (c.end - c.i >= 3 and c.at("is", "called", k=c.end - c.i - 3)):
+            _no_match()
+        value = self.whole(c, c.end - 3, self.expr)
+        c.i += 2
+        name = self.name(c)
+        self.end(c)
+        return A.Assign(value, name, **c.pos)
+
+    def s_update(self, c: _Cursor) -> A.Stmt:
+        """`Increase/Decrease TARGET [by EXPR].` / `Multiply TARGET by EXPR.`"""
+        op = c.word()
+        if op not in A.UPDATE_OPS:
+            _no_match()
+        c.i += 1
+        start = c.i
+        target = self.postfix(c)
+        if not isinstance(target, (A.Name, A.Index)):
+            c.i = start
+            c.fail(f"only a name or 'VALUES at KEY' can be {op}d")
+        amount = None
+        if op == "multiply":
+            c.expect("by", after="in 'Multiply NAME by VALUE'")
+            amount = self.expr(c)
+        elif c.accept("by"):
+            amount = self.expr(c)
+        self.end(c)
+        return A.Update(op, target, amount, **c.pos)
+
+    def s_unpack(self, c: _Cursor) -> A.Stmt:
+        """`Unpack EXPR into NAME, NAME and NAME.`"""
+        c.need("unpack")
+        value = self.expr(c)
+        c.expect("into", after="in 'Unpack VALUE into NAME and NAME'")
+        names = self.names(c)
+        self.end(c)
+        return A.Unpack(value, names, **c.pos)
+
+    def s_swap(self, c: _Cursor) -> A.Stmt:
+        """`Swap NAME and NAME.`"""
+        c.need("swap")
+        first = self.name(c)
+        c.expect("and", after="in 'Swap NAME and NAME'")
+        second = self.name(c)
+        self.end(c)
+        return A.Swap(first, second, **c.pos)
+
+    # --- collections -----------------------------------------------------------------------------
+
+    def s_create(self, c: _Cursor) -> A.Stmt:
+        """`[A] KIND called NAME [with default EXPR] [holds EXPR, EXPR [with priority EXPR]].`"""
+        if not self.kind_follows(c) or not c.at("called", k=self._kind_length(c)):
+            _no_match()
+        kind = self.kind(c)
+        c.i += 1
+        name = self.name(c)
+        default = self.expr(c) if c.accept("with", "default") else None
+        items: tuple[A.Expr, ...] = ()
+        priority = None
+        if c.accept("holds"):
+            items = self.exprlist(c)
+            if c.accept("with", "priority"):
+                priority = self.expr(c)
+        self.end(c)
+        return A.Create(kind, name, default, items, priority, **c.pos)
+
+    def _kind_length(self, c: _Cursor) -> int:
+        """Number of tokens of the `[ART] KIND` at c (kind_follows must hold)."""
+        k = 1 if c.word() in ARTICLES else 0
+        return k + (3 if c.at("map", "of", "roads", k=k) else 1)
+
+    def s_create_into(self, c: _Cursor) -> A.Stmt:
+        """`Into [a] KIND called NAME, put EXPR, EXPR.`"""
+        c.need("into")
+        kind = self.kind(c)
+        c.expect("called", after="after the kind")
+        name = self.name(c)
+        c.expect_sym(",", after="after the name")
+        c.expect("put")
+        items = self.exprlist(c)
+        self.end(c)
+        return A.Create(kind, name, items=items, **c.pos)
+
+    def s_put(self, c: _Cursor) -> A.Stmt:
+        """`Put SUM into NAME [with priority EXPR].` / `Put SUM at [the] front of NAME.`"""
+        c.need("put")
+        value = self.sum_(c)
+        if c.accept("into"):
+            target = self.name(c)
+            priority = self.expr(c) if c.accept("with", "priority") else None
+            self.end(c)
+            return A.Put(value, target, "back", priority, **c.pos)
+        if c.word() == "at" and _at_front_or_back(c):
+            c.i += 1
+            c.accept_article()
+            if c.word() == "back":
+                c.fail("'Put X into NAME.' already puts at the back; only 'at the front of' is spelled out")
+            c.i += 2
+            target = self.name(c)
+            self.end(c)
+            return A.Put(value, target, "front", **c.pos)
+        c.fail(f"expected 'into NAME' or 'at the front of NAME' after the value, found {c.found()}")
+
+    def s_take(self, c: _Cursor) -> A.Stmt:
+        """`Take NAME [and NAME] from [[the] front|back of] NAME.`"""
+        c.need("take")
+        name = self.name(c)
+        priority_name = self.name(c) if c.accept("and") else None
+        c.expect("from", after="in 'Take NAME from NAME'")
+        end = "natural"
+        k = 1 if c.word() in ARTICLES else 0
+        if c.word(k) in ("front", "back") and c.word(k + 1) == "of":
+            end = c.word(k)
+            c.i += k + 2
+        source = self.name(c)
+        self.end(c)
+        return A.Take(name, source, end, priority_name, **c.pos)
+
+    def s_remove(self, c: _Cursor) -> A.Stmt:
+        """`Remove EXPR from NAME.`"""
+        c.need("remove")
+        value = self.expr(c)
+        c.expect("from", after="in 'Remove VALUE from NAME'")
+        source = self.name(c)
+        self.end(c)
+        return A.Remove(value, source, **c.pos)
+
+    def s_count(self, c: _Cursor) -> A.Stmt:
+        """`Count EXPR in NAME.`"""
+        c.need("count")
+        value = self.expr(c)
+        c.expect("in", after="in 'Count VALUE in NAME'")
+        target = self.name(c)
+        self.end(c)
+        return A.Count(value, target, **c.pos)
+
+    def s_add_road(self, c: _Cursor) -> A.Stmt:
+        """`Add [a] road from A to B [of length N] [both ways] to NAME.`"""
+        c.need("add")
+        c.accept_article()
+        c.need("road", "from")
+        source = self.sum_(c)
+        c.expect("to")
+        dest = self.sum_(c)
+        length = self.sum_(c) if c.accept("of", "length") else None
+        both = c.accept("both", "ways")
+        c.expect("to", after="before the name of the map of roads")
+        roads = self.name(c)
+        self.end(c)
+        return A.AddRoad(source, dest, roads, length, both, **c.pos)
+
+    def s_add_to(self, c: _Cursor) -> A.Stmt:
+        """`Add EXPR to EXPR in NAME.`"""
+        c.need("add")
+        amount = self.expr(c)
+        c.expect("to", after="in 'Add AMOUNT to KEY in NAME'")
+        key = self.expr(c)
+        c.expect("in", after="in 'Add AMOUNT to KEY in NAME'")
+        target = self.name(c)
+        self.end(c)
+        return A.AddTo(amount, key, target, **c.pos)
+
+    def s_rotate(self, c: _Cursor) -> A.Stmt:
+        """`Rotate NAME by EXPR.`"""
+        c.need("rotate")
+        target = self.name(c)
+        c.expect("by")
+        amount = self.expr(c)
+        self.end(c)
+        return A.Rotate(target, amount, **c.pos)
+
+    def s_join(self, c: _Cursor) -> A.Stmt:
+        """`Join A and B in NAME.`"""
+        c.need("join")
+        first = self.sum_(c)
+        c.expect("and")
+        second = self.sum_(c)
+        c.expect("in")
+        family = self.name(c)
+        self.end(c)
+        return A.Join(first, second, family, **c.pos)
+
+    def s_read_as(self, c: _Cursor) -> A.Stmt:
+        """`Read EXPR as "PATTERN".`"""
+        c.need("read")
+        source = self.expr(c)
+        c.expect("as", after="in 'Read VALUE as \"PATTERN\"'")
+        pattern = self.string_value(c, "a pattern")
+        self.end(c)
+        return A.ReadAs(source, pattern, _pattern_names(pattern), **c.pos)
+
+    # --- control flow ----------------------------------------------------------------------------
+
+    def _block_form(self, c: _Cursor, tag: str, make: Callable[[tuple], A.Node]) -> _Opener:
+        self.open(c)
+        return _Opener(tag, make)
+
+    def s_if(self, c: _Cursor) -> _Opener:
+        c.need("if")
+        cond = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "if", lambda body: A.IfBranch(cond, body, **p))
+
+    def s_otherwise_if(self, c: _Cursor) -> _Opener:
+        c.need("otherwise", "if")
+        cond = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "otherwise_if", lambda body: A.IfBranch(cond, body, **p))
+
+    def s_otherwise(self, c: _Cursor) -> _Opener:
+        c.need("otherwise")
+        if c.word() == "if":
+            _no_match()  # that is `Otherwise if`
+        p = c.pos
+        return self._block_form(c, "otherwise", lambda body: A.Otherwise(body, **p))
+
+    def s_while(self, c: _Cursor) -> _Opener:
+        """`While COND:` / `Until COND:`"""
+        negate = c.word() == "until"
+        if c.word() not in ("while", "until"):
+            _no_match()
+        c.i += 1
+        cond = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.While(cond, body, negate, **p))
+
+    def s_for_each_match(self, c: _Cursor) -> _Opener:
+        """`For each match of "PATTERN" in EXPR:`"""
+        c.need("for", "each", "match", "of")
+        pattern = self.string_value(c, "a pattern")
+        c.expect("in")
+        source = self.expr(c)
+        p = c.pos
+        names = _pattern_names(pattern)
+        return self._block_form(c, "block", lambda body: A.ForEachMatch(pattern, source, names, body, **p))
+
+    def s_for_each(self, c: _Cursor) -> _Opener:
+        """`For each X in XS:` / `For each X and Y in XS:` / `For each X at I in XS:`"""
+        c.need("for", "each")
+        names = (self.name(c),)
+        index_name = None
+        if c.accept("and"):
+            names += (self.name(c),)
+        elif c.accept("at"):
+            index_name = self.name(c)
+        c.expect("in", after="in 'For each NAME in VALUES'")
+        iterable = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForEach(names, iterable, body, index_name, **p))
+
+    def s_for_every_from(self, c: _Cursor) -> _Opener:
+        """`For every X from A to B:` / `For every X from A down to B:`"""
+        c.need("for", "every")
+        name = self.name(c)
+        c.need("from")
+        start = self.expr(c)
+        descending = c.accept("down")
+        c.expect("to", after="in 'For every NAME from A to B'")
+        stop = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForFromTo(name, start, stop, body, descending, **p))
+
+    def s_for_every_below(self, c: _Cursor) -> _Opener:
+        """`For every X below N:`"""
+        c.need("for", "every")
+        name = self.name(c)
+        c.need("below")
+        limit = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForBelow(name, limit, body, **p))
+
+    def s_for_every_pair(self, c: _Cursor) -> _Opener:
+        """`For every pair A and B in XS:`"""
+        c.need("for", "every", "pair")
+        first = self.name(c)
+        c.need("and")
+        second = self.name(c)
+        c.expect("in")
+        source = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForPairs((first, second), source, body, **p))
+
+    def _for_every_sized(self, c: _Cursor, word: str, joiner: str, cls: type) -> _Opener:
+        """`For every group G of N in XS:` / `window W of N in XS` / `choice C of N from XS`"""
+        c.need("for", "every", word)
+        name = self.name(c)
+        c.need("of")
+        size = self.sum_(c)
+        c.expect(joiner)
+        source = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: cls(name, size, source, body, **p))
+
+    def s_for_every_group(self, c: _Cursor) -> _Opener:
+        return self._for_every_sized(c, "group", "in", A.ForGroups)
+
+    def s_for_every_window(self, c: _Cursor) -> _Opener:
+        return self._for_every_sized(c, "window", "in", A.ForWindows)
+
+    def s_for_every_choice_of(self, c: _Cursor) -> _Opener:
+        return self._for_every_sized(c, "choice", "from", A.ForChoices)
+
+    def s_for_every_order(self, c: _Cursor) -> _Opener:
+        """`For every order O of XS:`"""
+        c.need("for", "every", "order")
+        name = self.name(c)
+        c.need("of")
+        source = self.expr(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForOrders(name, source, body, **p))
+
+    def s_for_every_choice_from(self, c: _Cursor) -> _Opener:
+        """`For every choice A from XS and B from YS:`"""
+        c.need("for", "every", "choice")
+        names = [self.name(c)]
+        c.need("from")
+        sources = [self.sum_(c)]
+        while c.accept("and"):
+            names.append(self.name(c))
+            c.expect("from")
+            sources.append(self.sum_(c))
+        if len(names) < 2:
+            c.fail("expected 'and NAME from VALUES' (a choice from one list is 'choice C of N from XS')")
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.ForProduct(tuple(names), tuple(sources), body, **p))
+
+    def s_repeat_forever(self, c: _Cursor) -> _Opener:
+        c.need("repeat", "forever")
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.Repeat(None, body, **p))
+
+    def s_repeat_until_stable(self, c: _Cursor) -> _Opener:
+        """`Repeat until NAME stops changing:`"""
+        c.need("repeat", "until")
+        name = self.name(c)
+        c.expect("stops", "changing")
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.RepeatUntilStable(name, body, **p))
+
+    def s_repeat_times(self, c: _Cursor) -> _Opener:
+        """`Repeat N times:`"""
+        c.need("repeat")
+        if c.word(c.end - c.i - 1) != "times" or c.word() in ("forever", "until"):
+            _no_match()
+        count = self.whole(c, c.end - 1, self.expr)
+        c.i += 1
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.Repeat(count, body, **p))
+
+    def s_repeat_skipping(self, c: _Cursor) -> _Opener:
+        """`Repeat N times, skipping cycles in NAME:`"""
+        c.need("repeat")
+        k = c.find("times")
+        if k is None or not (c.sym(",", k=k + 1 - c.i) and c.at("skipping", "cycles", "in", k=k + 2 - c.i)):
+            _no_match()
+        count = self.whole(c, k, self.expr)
+        c.i += 5
+        name = self.name(c)
+        p = c.pos
+        return self._block_form(c, "block", lambda body: A.RepeatSkippingCycles(count, name, body, **p))
+
+    # --- simple statements -----------------------------------------------------------------------
+
+    def s_answer(self, c: _Cursor) -> A.Stmt:
+        """`Santa receives [a] star for EXPR.` (the narrator must be Santa)"""
+        n = _narrator_length(c.toks[c.i :])
+        if n and c.word(n) in ("receive", "receives", "received") and c.word(n - 1) != "santa":
+            raise _Fail(c.end, "only Santa receives stars: write 'Santa receives a star for VALUE.'", c.peek())
+        c.need("santa", "receives")
+        c.accept_article()
+        c.expect("star", "for", after="in 'Santa receives a star for VALUE'")
+        value = self.expr(c)
+        self.end(c)
+        return A.Answer(value, **c.pos)
+
+    def s_report(self, c: _Cursor) -> A.Stmt:
+        """`Report [EXPR].`"""
+        c.need("report")
+        value = None if c.at_end() else self.expr(c)
+        self.end(c)
+        return A.Report(value, **c.pos)
+
+    def s_whisper(self, c: _Cursor) -> A.Stmt:
+        """`[NARR] whisper EXPR[, EXPR].`"""
+        c.need("whisper")
+        values = self.exprlist(c)
+        self.end(c)
+        return A.Whisper(values, **c.pos)
+
+    def s_show(self, c: _Cursor) -> A.Stmt:
+        c.need("show")
+        name = self.name(c)
+        self.end(c)
+        return A.Show(name, **c.pos)
+
+    def s_stop(self, c: _Cursor) -> A.Stmt:
+        c.need("stop")
+        self.end(c)
+        return A.Stop(**c.pos)
+
+    def s_skip(self, c: _Cursor) -> A.Stmt:
+        c.need("skip")
+        self.end(c)
+        return A.Skip(**c.pos)
+
+    def s_call(self, c: _Cursor) -> A.Stmt:
+        """`WORDS prep ARGS.` for a known recipe."""
+        call = self.call(c)
+        if call is None:
+            _no_match()
+        self.end(c)
+        return A.ExprStmt(call, **c.pos)
+
 
 #: The fixed priority order of statement forms (method `s_<name>` of `_Parser`); first match wins.
+#: Forms that start with a keyword come first; the forms without one (assign, call) come last.
 STATEMENT_FORMS: list[str] = [
+    "header",
+    "unwrap",
+    "part",
+    "recipe",
     "let",
+    "reassign",
+    "update",
+    "unpack",
+    "swap",
+    "create",
+    "create_into",
+    "put",
+    "take",
+    "remove",
+    "count",
+    "add_road",
+    "add_to",
+    "rotate",
+    "join",
+    "read_as",
+    "if",
+    "otherwise_if",
+    "otherwise",
+    "while",
+    "for_each_match",
+    "for_each",
+    "for_every_from",
+    "for_every_below",
+    "for_every_pair",
+    "for_every_group",
+    "for_every_window",
+    "for_every_order",
+    "for_every_choice_of",
+    "for_every_choice_from",
+    "repeat_forever",
+    "repeat_until_stable",
+    "repeat_times",
+    "repeat_skipping",
+    "answer",
+    "report",
+    "whisper",
+    "show",
+    "stop",
+    "skip",
+    "assign",
+    "call",
 ]
 
 
@@ -1075,6 +1617,11 @@ VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] 
 
 
 # --- helpers -------------------------------------------------------------------------------------
+
+
+def _no_match():
+    """The sentence is not of this form at all (its identifying words are missing)."""
+    raise _Fail(-1, "")
 
 
 def _narrator_length(toks: list[Token]) -> int:

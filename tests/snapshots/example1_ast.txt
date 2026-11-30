@@ -1,0 +1,407 @@
+Program(line=1,
+        sentence='',
+        header=Header(line=1, sentence='This is the tale of day 7, 2025.', day=7, year=2025),
+        shared=(Unwrap(line=2,
+                       sentence='The elves unwrapped the gifts as lines called rows.',
+                       format=<Format.LINES: 'lines'>,
+                       name='rows'),
+                Assign(line=3,
+                       sentence='The position of "S" in the first of rows is called start.',
+                       value=StringOp(line=3,
+                                      sentence='The position of "S" in the first of rows is called start.',
+                                      op='position',
+                                      operands=(Str(line=3,
+                                                    sentence='The position of "S" in the first of rows is '
+                                                             'called start.',
+                                                    value='S'),
+                                                First(line=3,
+                                                      sentence='The position of "S" in the first of rows is '
+                                                               'called start.',
+                                                      source=Name(line=3,
+                                                                  sentence='The position of "S" in the first '
+                                                                           'of rows is called start.',
+                                                                  name='rows'),
+                                                      count=None))),
+                       name='start')),
+        recipes=(),
+        parts=(Part(line=5,
+                    sentence='Part one:',
+                    number=1,
+                    body=(Create(line=6,
+                                 sentence='A stocking called beams holds start.',
+                                 kind=<Kind.STOCKING: 'stocking'>,
+                                 name='beams',
+                                 default=None,
+                                 items=(Name(line=6,
+                                             sentence='A stocking called beams holds start.',
+                                             name='start'),),
+                                 priority=None),
+                          Assign(line=7,
+                                 sentence='0 is called splits.',
+                                 value=Int(line=7, sentence='0 is called splits.', value=0),
+                                 name='splits'),
+                          ForEach(line=8,
+                                  sentence='For each row in rows:',
+                                  names=('row',),
+                                  iterable=Name(line=8, sentence='For each row in rows:', name='rows'),
+                                  body=(Create(line=9,
+                                               sentence='A stocking called next-beams.',
+                                               kind=<Kind.STOCKING: 'stocking'>,
+                                               name='next-beams',
+                                               default=None,
+                                               items=(),
+                                               priority=None),
+                                        ForEach(line=10,
+                                                sentence='For each beam in beams:',
+                                                names=('beam',),
+                                                iterable=Name(line=10,
+                                                              sentence='For each beam in beams:',
+                                                              name='beams'),
+                                                body=(If(line=11,
+                                                         sentence='If row at beam is "^":',
+                                                         branches=(IfBranch(line=11,
+                                                                            sentence='If row at beam is "^":',
+                                                                            cond=BinOp(line=11,
+                                                                                       sentence='If row at '
+                                                                                                'beam is '
+                                                                                                '"^":',
+                                                                                       op='eq',
+                                                                                       left=Index(line=11,
+                                                                                                  sentence='If '
+                                                                                                           'row '
+                                                                                                           'at '
+                                                                                                           'beam '
+                                                                                                           'is '
+                                                                                                           '"^":',
+                                                                                                  target=Name(line=11,
+                                                                                                              sentence='If '
+                                                                                                                       'row '
+                                                                                                                       'at '
+                                                                                                                       'beam '
+                                                                                                                       'is '
+                                                                                                                       '"^":',
+                                                                                                              name='row'),
+                                                                                                  key=Name(line=11,
+                                                                                                           sentence='If '
+                                                                                                                    'row '
+                                                                                                                    'at '
+                                                                                                                    'beam '
+                                                                                                                    'is '
+                                                                                                                    '"^":',
+                                                                                                           name='beam')),
+                                                                                       right=Str(line=11,
+                                                                                                 sentence='If '
+                                                                                                          'row '
+                                                                                                          'at '
+                                                                                                          'beam '
+                                                                                                          'is '
+                                                                                                          '"^":',
+                                                                                                 value='^')),
+                                                                            body=(Update(line=12,
+                                                                                         sentence='Increase '
+                                                                                                  'splits by '
+                                                                                                  '1.',
+                                                                                         op='increase',
+                                                                                         target=Name(line=12,
+                                                                                                     sentence='Increase '
+                                                                                                              'splits '
+                                                                                                              'by '
+                                                                                                              '1.',
+                                                                                                     name='splits'),
+                                                                                         amount=Int(line=12,
+                                                                                                    sentence='Increase '
+                                                                                                             'splits '
+                                                                                                             'by '
+                                                                                                             '1.',
+                                                                                                    value=1)),
+                                                                                  Put(line=13,
+                                                                                      sentence='Put beam '
+                                                                                               'minus 1 into '
+                                                                                               'next-beams.',
+                                                                                      value=BinOp(line=13,
+                                                                                                  sentence='Put '
+                                                                                                           'beam '
+                                                                                                           'minus '
+                                                                                                           '1 '
+                                                                                                           'into '
+                                                                                                           'next-beams.',
+                                                                                                  op='sub',
+                                                                                                  left=Name(line=13,
+                                                                                                            sentence='Put '
+                                                                                                                     'beam '
+                                                                                                                     'minus '
+                                                                                                                     '1 '
+                                                                                                                     'into '
+                                                                                                                     'next-beams.',
+                                                                                                            name='beam'),
+                                                                                                  right=Int(line=13,
+                                                                                                            sentence='Put '
+                                                                                                                     'beam '
+                                                                                                                     'minus '
+                                                                                                                     '1 '
+                                                                                                                     'into '
+                                                                                                                     'next-beams.',
+                                                                                                            value=1)),
+                                                                                      target='next-beams',
+                                                                                      end='back',
+                                                                                      priority=None),
+                                                                                  Put(line=14,
+                                                                                      sentence='Put beam '
+                                                                                               'plus 1 into '
+                                                                                               'next-beams.',
+                                                                                      value=BinOp(line=14,
+                                                                                                  sentence='Put '
+                                                                                                           'beam '
+                                                                                                           'plus '
+                                                                                                           '1 '
+                                                                                                           'into '
+                                                                                                           'next-beams.',
+                                                                                                  op='add',
+                                                                                                  left=Name(line=14,
+                                                                                                            sentence='Put '
+                                                                                                                     'beam '
+                                                                                                                     'plus '
+                                                                                                                     '1 '
+                                                                                                                     'into '
+                                                                                                                     'next-beams.',
+                                                                                                            name='beam'),
+                                                                                                  right=Int(line=14,
+                                                                                                            sentence='Put '
+                                                                                                                     'beam '
+                                                                                                                     'plus '
+                                                                                                                     '1 '
+                                                                                                                     'into '
+                                                                                                                     'next-beams.',
+                                                                                                            value=1)),
+                                                                                      target='next-beams',
+                                                                                      end='back',
+                                                                                      priority=None))),),
+                                                         otherwise=Otherwise(line=15,
+                                                                             sentence='Otherwise:',
+                                                                             body=(Put(line=16,
+                                                                                       sentence='Put beam '
+                                                                                                'into '
+                                                                                                'next-beams.',
+                                                                                       value=Name(line=16,
+                                                                                                  sentence='Put '
+                                                                                                           'beam '
+                                                                                                           'into '
+                                                                                                           'next-beams.',
+                                                                                                  name='beam'),
+                                                                                       target='next-beams',
+                                                                                       end='back',
+                                                                                       priority=None),))),),
+                                                index_name=None),
+                                        Reassign(line=17,
+                                                 sentence='beams is now next-beams.',
+                                                 name='beams',
+                                                 value=Name(line=17,
+                                                            sentence='beams is now next-beams.',
+                                                            name='next-beams'))),
+                                  index_name=None),
+                          Answer(line=18,
+                                 sentence='Santa receives a star for splits.',
+                                 value=Name(line=18,
+                                            sentence='Santa receives a star for splits.',
+                                            name='splits')))),
+               Part(line=20,
+                    sentence='Part two:',
+                    number=2,
+                    body=(Create(line=21,
+                                 sentence='A tally called timelines holds start.',
+                                 kind=<Kind.TALLY: 'tally'>,
+                                 name='timelines',
+                                 default=None,
+                                 items=(Name(line=21,
+                                             sentence='A tally called timelines holds start.',
+                                             name='start'),),
+                                 priority=None),
+                          ForEach(line=22,
+                                  sentence='For each row in rows:',
+                                  names=('row',),
+                                  iterable=Name(line=22, sentence='For each row in rows:', name='rows'),
+                                  body=(Create(line=23,
+                                               sentence='A tally called next-timelines.',
+                                               kind=<Kind.TALLY: 'tally'>,
+                                               name='next-timelines',
+                                               default=None,
+                                               items=(),
+                                               priority=None),
+                                        ForEach(line=24,
+                                                sentence='For each beam and ways in timelines:',
+                                                names=('beam', 'ways'),
+                                                iterable=Name(line=24,
+                                                              sentence='For each beam and ways in timelines:',
+                                                              name='timelines'),
+                                                body=(If(line=25,
+                                                         sentence='If row at beam is "^":',
+                                                         branches=(IfBranch(line=25,
+                                                                            sentence='If row at beam is "^":',
+                                                                            cond=BinOp(line=25,
+                                                                                       sentence='If row at '
+                                                                                                'beam is '
+                                                                                                '"^":',
+                                                                                       op='eq',
+                                                                                       left=Index(line=25,
+                                                                                                  sentence='If '
+                                                                                                           'row '
+                                                                                                           'at '
+                                                                                                           'beam '
+                                                                                                           'is '
+                                                                                                           '"^":',
+                                                                                                  target=Name(line=25,
+                                                                                                              sentence='If '
+                                                                                                                       'row '
+                                                                                                                       'at '
+                                                                                                                       'beam '
+                                                                                                                       'is '
+                                                                                                                       '"^":',
+                                                                                                              name='row'),
+                                                                                                  key=Name(line=25,
+                                                                                                           sentence='If '
+                                                                                                                    'row '
+                                                                                                                    'at '
+                                                                                                                    'beam '
+                                                                                                                    'is '
+                                                                                                                    '"^":',
+                                                                                                           name='beam')),
+                                                                                       right=Str(line=25,
+                                                                                                 sentence='If '
+                                                                                                          'row '
+                                                                                                          'at '
+                                                                                                          'beam '
+                                                                                                          'is '
+                                                                                                          '"^":',
+                                                                                                 value='^')),
+                                                                            body=(AddTo(line=26,
+                                                                                        sentence='Add ways '
+                                                                                                 'to beam '
+                                                                                                 'minus 1 in '
+                                                                                                 'next-timelines.',
+                                                                                        amount=Name(line=26,
+                                                                                                    sentence='Add '
+                                                                                                             'ways '
+                                                                                                             'to '
+                                                                                                             'beam '
+                                                                                                             'minus '
+                                                                                                             '1 '
+                                                                                                             'in '
+                                                                                                             'next-timelines.',
+                                                                                                    name='ways'),
+                                                                                        key=BinOp(line=26,
+                                                                                                  sentence='Add '
+                                                                                                           'ways '
+                                                                                                           'to '
+                                                                                                           'beam '
+                                                                                                           'minus '
+                                                                                                           '1 '
+                                                                                                           'in '
+                                                                                                           'next-timelines.',
+                                                                                                  op='sub',
+                                                                                                  left=Name(line=26,
+                                                                                                            sentence='Add '
+                                                                                                                     'ways '
+                                                                                                                     'to '
+                                                                                                                     'beam '
+                                                                                                                     'minus '
+                                                                                                                     '1 '
+                                                                                                                     'in '
+                                                                                                                     'next-timelines.',
+                                                                                                            name='beam'),
+                                                                                                  right=Int(line=26,
+                                                                                                            sentence='Add '
+                                                                                                                     'ways '
+                                                                                                                     'to '
+                                                                                                                     'beam '
+                                                                                                                     'minus '
+                                                                                                                     '1 '
+                                                                                                                     'in '
+                                                                                                                     'next-timelines.',
+                                                                                                            value=1)),
+                                                                                        target='next-timelines'),
+                                                                                  AddTo(line=27,
+                                                                                        sentence='Add ways '
+                                                                                                 'to beam '
+                                                                                                 'plus 1 in '
+                                                                                                 'next-timelines.',
+                                                                                        amount=Name(line=27,
+                                                                                                    sentence='Add '
+                                                                                                             'ways '
+                                                                                                             'to '
+                                                                                                             'beam '
+                                                                                                             'plus '
+                                                                                                             '1 '
+                                                                                                             'in '
+                                                                                                             'next-timelines.',
+                                                                                                    name='ways'),
+                                                                                        key=BinOp(line=27,
+                                                                                                  sentence='Add '
+                                                                                                           'ways '
+                                                                                                           'to '
+                                                                                                           'beam '
+                                                                                                           'plus '
+                                                                                                           '1 '
+                                                                                                           'in '
+                                                                                                           'next-timelines.',
+                                                                                                  op='add',
+                                                                                                  left=Name(line=27,
+                                                                                                            sentence='Add '
+                                                                                                                     'ways '
+                                                                                                                     'to '
+                                                                                                                     'beam '
+                                                                                                                     'plus '
+                                                                                                                     '1 '
+                                                                                                                     'in '
+                                                                                                                     'next-timelines.',
+                                                                                                            name='beam'),
+                                                                                                  right=Int(line=27,
+                                                                                                            sentence='Add '
+                                                                                                                     'ways '
+                                                                                                                     'to '
+                                                                                                                     'beam '
+                                                                                                                     'plus '
+                                                                                                                     '1 '
+                                                                                                                     'in '
+                                                                                                                     'next-timelines.',
+                                                                                                            value=1)),
+                                                                                        target='next-timelines'))),),
+                                                         otherwise=Otherwise(line=28,
+                                                                             sentence='Otherwise:',
+                                                                             body=(AddTo(line=29,
+                                                                                         sentence='Add ways '
+                                                                                                  'to beam '
+                                                                                                  'in '
+                                                                                                  'next-timelines.',
+                                                                                         amount=Name(line=29,
+                                                                                                     sentence='Add '
+                                                                                                              'ways '
+                                                                                                              'to '
+                                                                                                              'beam '
+                                                                                                              'in '
+                                                                                                              'next-timelines.',
+                                                                                                     name='ways'),
+                                                                                         key=Name(line=29,
+                                                                                                  sentence='Add '
+                                                                                                           'ways '
+                                                                                                           'to '
+                                                                                                           'beam '
+                                                                                                           'in '
+                                                                                                           'next-timelines.',
+                                                                                                  name='beam'),
+                                                                                         target='next-timelines'),))),),
+                                                index_name=None),
+                                        Reassign(line=30,
+                                                 sentence='timelines is now next-timelines.',
+                                                 name='timelines',
+                                                 value=Name(line=30,
+                                                            sentence='timelines is now next-timelines.',
+                                                            name='next-timelines'))),
+                                  index_name=None),
+                          Answer(line=31,
+                                 sentence='Santa receives a star for the total of timelines.',
+                                 value=Total(line=31,
+                                             sentence='Santa receives a star for the total of timelines.',
+                                             operand=Name(line=31,
+                                                          sentence='Santa receives a star for the total of '
+                                                                   'timelines.',
+                                                          name='timelines')))))))
