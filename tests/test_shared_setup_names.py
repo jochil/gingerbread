@@ -130,3 +130,24 @@ def test_maybe_bound_name_stays_readable_later_in_the_setup():
 def test_shared_loop_variable_keeps_its_own_message():
     error = error_of("For each row in rows:\n    Let width be 1.\n", "Santa receives a star for row.")
     assert "loop variable" in error.message
+
+
+def test_a_recipe_may_make_its_own_name_with_the_spelling_of_a_maybe_bound_setup_name():
+    from gingerbread import cli
+    src = (
+        "The elves unwrapped the gifts as lines called rows.\n"
+        "For each row in rows:\n"
+        "    Let mark be row.\n"
+        "\n"
+        "To shout of text:\n"
+        "    Let mark be text plus \"!\".\n"
+        "    Report mark.\n"
+        "\n"
+        "Part one:\n"
+        "    Santa receives a star for shout of \"hi\".\n"
+    )
+    python = cli.transpile(src, "day01.gb")
+    assert "mark = text + \"!\"" in python
+    ns = {}
+    exec(compile(python.split('if __name__')[0], "day01.py", "exec"), ns)
+    assert ns["part1"](["a\n"]) == "hi!"

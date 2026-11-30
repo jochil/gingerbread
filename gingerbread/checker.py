@@ -527,6 +527,8 @@ class _Checker:
         found = self._lookup(name)
         if found is None and must_exist:
             raise _error(line, f"{name} is not known yet; use 'Let {name} be …' first")
+        if found is not None and found[0] == 0 and name in self.maybe_shared:
+            found = None  # parse() never returns a maybe-bound setup name, so this is a new local name
         if found is not None and found[0] != len(self.frames) - 1:
             if self.frame.role == "recipe":
                 raise _error(line, f"A recipe cannot change {name}, which belongs outside it; pass it in instead")
