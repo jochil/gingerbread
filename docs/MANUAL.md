@@ -13,6 +13,9 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
+New to Gingerbread? The [tutorial](TUTORIAL.md) teaches it step by step, in 13 short lessons with
+exercises.
+
 This manual covers the whole language: milestones **M1** to **M4** are complete (sacks, chimneys,
 workshops and spans, recipes, string patterns, `Unpack` and `Swap`, floorplans, the `Search` block,
 garlands, families, maps of roads, combinatoric loops, loops over states, binary search and

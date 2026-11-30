@@ -1,4 +1,4 @@
-"""The examples in docs/MANUAL.md and README.md are tested.
+"""The examples in docs/MANUAL.md, docs/TUTORIAL.md and README.md are tested.
 
 Fenced blocks, by tag:
 
@@ -17,7 +17,8 @@ the same section (since the last heading): every `code` span in the first column
 those blocks, and every `code` span in the second column in the Python they transpile to.
 
 Also checked: every `uv run gb ...` command shown in the manual is accepted by the real CLI, and template.gb
-(what `gb new` copies) transpiles and runs.
+(what `gb new` copies) transpiles and runs. Every ```gingerbread block in docs/TUTORIAL.md must have its
+```input and ```output, and README.md and the manual must link to the tutorial.
 """
 
 import pathlib
@@ -34,7 +35,8 @@ from test_golden import compile_on_python_311, run_python
 REPO = pathlib.Path(__file__).resolve().parent.parent
 MANUAL = REPO / "docs" / "MANUAL.md"
 README = REPO / "README.md"
-DOCS = [MANUAL, README]
+TUTORIAL = REPO / "docs" / "TUTORIAL.md"
+DOCS = [MANUAL, README, TUTORIAL]
 
 WRAPPER = "The elves unwrapped the gifts as lines called rows.\n\nPart one:\n"
 
@@ -144,6 +146,20 @@ def test_the_manual_has_examples():
 
 def test_readme_links_to_the_manual():
     assert "docs/MANUAL.md" in README.read_text(encoding="utf-8")
+
+
+def test_readme_and_manual_link_to_the_tutorial():
+    assert "docs/TUTORIAL.md" in README.read_text(encoding="utf-8")
+    assert "(TUTORIAL.md)" in MANUAL.read_text(encoding="utf-8")
+
+
+def test_every_tutorial_program_shows_its_output():
+    blocks = [b for b in GB_BLOCKS if b.doc == TUTORIAL.name]
+    assert len(blocks) >= 20
+    for block in blocks:
+        given, expected = following(block), following(block, 2)
+        assert given is not None and given.tag == "input", f"{block.where}: needs an ```input block after it"
+        assert expected is not None and expected.tag == "output", f"{block.where}: needs an ```output block"
 
 
 @pytest.mark.parametrize("block", GB_BLOCKS, ids=lambda b: b.where)

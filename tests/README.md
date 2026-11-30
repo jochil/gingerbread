@@ -8,7 +8,7 @@ Run everything with `uv run pytest` from the repo root.
 | `test_emit_golden.py` | the emitter alone, for the M1 cases: hand-built ASTs → `cases/NAME.expected.py` |
 | `test_golden.py` | end to end: `cases/NAME.gb` → `cli.transpile` → `cases/NAME.expected.py` |
 | `test_ports.py` | ports of real days give the stored example answers; `gb run 2025 7 --example 1` |
-| `test_manual.py` | every example in `docs/MANUAL.md` and `README.md` |
+| `test_manual.py` | every example in `docs/MANUAL.md` and `README.md`, and in the tutorial `docs/TUTORIAL.md` |
 | `test_cli*.py` | the `gb` command |
 
 Generated code must compile on Python 3.11 (the PyPy target). `test_golden.py`, `test_ports.py` and
