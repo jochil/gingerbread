@@ -1,0 +1,28 @@
+This is the tale of day 11, 2025.
+The elves unwrapped the gifts as lines called wiring.
+A ledger called outputs.
+For each line in wiring:
+    Let halves be line split by ": ".
+    outputs at the first of halves is now the words of the last of halves.
+
+Part one:
+    Search outputs for every way, called paths:
+        Starting from "you".
+        The next states are:
+            If state is in outputs:
+                For each next in outputs at state:
+                    Go to next.
+        Stop when state is "out".
+    Santa receives a star for paths.
+
+Part two:
+    Note: only the ways that pass the device ccc.
+    Search outputs for every way, called via:
+        A state is a device and passed.
+        Starting from "you", no.
+        The next states are:
+            If device is in outputs:
+                For each next in outputs at device:
+                    Go to next, passed or next is "ccc".
+        Stop when device is "out" and passed.
+    Santa receives a star for via.

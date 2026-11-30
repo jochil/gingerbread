@@ -1,0 +1,24 @@
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as numbers called puzzle.
+Let target be the first of puzzle.
+
+Part one:
+    Note: from 1, each press doubles the number or adds one.
+    Search puzzle for the shortest way, called presses:
+        Starting from 1.
+        The next states are:
+            Go to state times 2.
+            Go to state plus 1.
+        Only where state is at most target.
+        Stop when state is target.
+    Santa receives a star for presses.
+
+Part two:
+    Note: every number up to the target can be reached; the ledger holds the presses for each.
+    Search puzzle for every reachable state, called reached:
+        Starting from 1.
+        The next states are:
+            Go to state times 2.
+            Go to state plus 1.
+        Only where state is at most target.
+    Santa receives a star for the size of reached.

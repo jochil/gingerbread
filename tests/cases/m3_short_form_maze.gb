@@ -1,0 +1,18 @@
+This is the tale of day 1, 2024.
+The elves unwrapped the gifts as a floorplan called maze.
+
+Part one:
+    Let start be the top-left of maze.
+    Let goal be the bottom-right of maze.
+    The shortest way through maze from start to goal, avoiding "#", is called steps.
+    Santa receives a star for steps.
+
+Part two:
+    Note: the same way as a full Search block, remembering the places on the way.
+    Search maze for the shortest way, called walk:
+        Starting from the top-left of maze.
+        Avoiding "#".
+        Stop when place is the bottom-right of maze.
+        Remembering the path.
+    The elves whisper the path of walk.
+    Santa receives a star for the size of the path of walk.

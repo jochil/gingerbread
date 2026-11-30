@@ -1,0 +1,17 @@
+This is the tale of day 2, 2024.
+The elves unwrapped the gifts as a floorplan called garden.
+
+Part one:
+    Let start be (5, 5).
+    Search garden for every reachable state, called seen:
+        Starting from start.
+        Avoiding "#".
+    Santa receives a star for the size of seen.
+
+Part two:
+    Note: the farthest plot, walking only through plots that are not rocks.
+    Search garden for every reachable state, called far:
+        A state is a plot.
+        Starting from the top-left of garden.
+        Only where garden at plot is not "#".
+    Santa receives a star for the greatest of the values of far.

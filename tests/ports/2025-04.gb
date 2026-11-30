@@ -1,0 +1,28 @@
+This is the tale of day 4, 2025.
+The elves unwrapped the gifts as a floorplan called shelves.
+
+To find free rolls on grid as a floorplan:
+    Note: a roll is free when fewer than four of its eight neighbors are rolls.
+    A list called free.
+    For every row below the height of grid:
+        For every col below the width of grid:
+            Let spot be (row, col).
+            If grid shows "@" at spot:
+                Let near be the count of n in the eight neighbors of spot in grid where grid shows "@" at n.
+                If near is less than 4:
+                    Put spot into free.
+    Report free.
+
+Part one:
+    Santa receives a star for the size of find free rolls on shelves.
+
+Part two:
+    Let removed be 0.
+    Repeat forever:
+        Let free be find free rolls on shelves.
+        If free is empty:
+            Stop.
+        Increase removed by the size of free.
+        For each spot in free:
+            shelves at spot is now ".".
+    Santa receives a star for removed.

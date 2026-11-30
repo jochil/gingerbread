@@ -1,0 +1,22 @@
+This is the tale of day 4, 2024.
+The elves unwrapped the gifts as a floorplan called city.
+
+Part one:
+    Let goal be the bottom-right of city.
+    Search city for the cheapest way, called heat:
+        Starting from the top-left of city.
+        Every step costs the digit of city at place.
+        Stop when place is goal.
+        Guessing by the distance from place to goal.
+        Remembering the path.
+    The elves whisper the path of heat.
+    Santa receives a star for heat.
+
+Part two:
+    Note: the same city as Dijkstra, from both top corners.
+    Search city for the shortest way, called corners:
+        Starting from the top-left of city.
+        Starting from the top-right of city.
+        Every step costs the digit of city at place.
+        Stop when place is the bottom-right of city.
+    Santa receives a star for corners.

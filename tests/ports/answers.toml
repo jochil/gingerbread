@@ -2,5 +2,6 @@
 # Computed once by running the hand-written YEAR/dayDD/dayDD.py on its input_example1.
 "2025-01" = [3, 6]
 "2025-02" = [1227775554, 4174379265]
+"2025-04" = [13, 43]
 "2025-07" = [21, 40]
 "2025-05" = [3, 14]
