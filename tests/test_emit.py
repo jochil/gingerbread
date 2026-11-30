@@ -399,11 +399,9 @@ def test_invalid_verb_for_kind_names_line_and_kind(statements, words):
 @pytest.mark.parametrize(
     ("statement", "milestone"),
     [
-        (st(A.Create, Kind.SACK, "s", line=5), "M2"),
-        (st(A.Take, "v", "rows", line=5), "M2"),
         (st(A.Report, i(1), line=5), "M2"),
         (st(A.Let, "y", x(A.Call, "count paths", "from", (i(1),)), line=5), "M2"),
-        (st(A.Let, "y", op("within", i(1), n("rows")), line=5), "M2"),
+        (st(A.Create, Kind.GARLAND, "g", line=5), "M4"),
         (st(A.Search, n("rows"), A.GoalKind.SHORTEST, "way", line=5), "M3"),
         (st(A.Let, "y", x(A.Neighbors, i(1), n("rows")), line=5), "M3"),
         (st(A.Create, Kind.FAMILY, "f", line=5), "M4"),

@@ -1,0 +1,18 @@
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    A sack called empty-sack.
+    A sack called s holds 1, 2.
+    Put 3 into s.
+    Put the first of values into empty-sack.
+    Take a from s.
+    Take b from the back of s.
+    Take c from the front of s.
+    Put a plus b into s.
+    The elves whisper a, b, c, s, empty-sack.
+    Santa receives a star for the top of s.
+
+Part two:
+    Let pile be values as a sack.
+    Take newest from pile.
+    Santa receives a star for newest plus the top of pile.

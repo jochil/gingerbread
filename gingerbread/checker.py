@@ -53,6 +53,9 @@ REFERENCE_FIELDS: dict[type, str] = {
     ast.RepeatSkippingCycles: "name",
 }
 
+#: kinds `Take` works on (the garland's Take comes in M4; the emitter says so)
+TAKE_KINDS = frozenset({ast.Kind.SACK, ast.Kind.CHIMNEY, ast.Kind.WORKSHOP, ast.Kind.GARLAND})
+
 FOLDER_YEAR = re.compile(r"\d{4}")
 FOLDER_DAY = re.compile(r"day(\d{1,2})")
 
@@ -162,6 +165,8 @@ class _Checker:
             self.frames = [shared]
             if isinstance(unit, ast.Recipe):
                 self._open(ast.recipe_scope(unit.name), "recipe")
+                # Hook for kind annotations (`from s as a sack`, recipes issue): the parser fills
+                # Param.kind, and a parameter starts with that kind, so Put/Take on it work.
                 for param in unit.params:
                     self._bind(param.name, param.kind or UNKNOWN)
             else:
@@ -348,6 +353,10 @@ class _Checker:
                 return ast.Kind.LIST
             case ast.Generator(agg="set"):
                 return ast.Kind.STOCKING
+            case ast.SpanRange() | ast.Overlap():
+                return ast.Kind.SPAN  # the overlap may also be `nothing`
+            case ast.Merged():
+                return ast.Kind.LIST
         return UNKNOWN
 
     # --- statements ---------------------------------------------------------------------------------
@@ -401,18 +410,53 @@ class _Checker:
 
     def _stmt_Create(self, stmt: ast.Create) -> None:
         self._child_exprs(stmt)
-        self._assign(stmt.name, stmt.kind, stmt.line)
+        kind = stmt.kind
+        if stmt.priority is not None and kind is not ast.Kind.WORKSHOP:
+            raise _error(stmt.line, f"'with priority' only works for a workshop, but {stmt.name} is a {kind}")
+        if kind is ast.Kind.WORKSHOP and stmt.items and stmt.priority is None:
+            raise _error(
+                stmt.line, f"Items in the workshop {stmt.name} need a priority, e.g. '… holds X with priority 0.'"
+            )
+        if kind is ast.Kind.WORKSHOP and stmt.priority is not None and not stmt.items:
+            raise _error(stmt.line, "'with priority' needs items: '… holds X with priority P.'")
+        if kind is ast.Kind.SPAN and len(stmt.items) != 2:
+            example = f"'Let {stmt.name} be the span from 1 to 5.'"
+            raise _error(stmt.line, f"A span holds exactly two numbers (low and high), e.g. {example}")
+        self._assign(stmt.name, kind, stmt.line)
 
     def _stmt_Put(self, stmt: ast.Put) -> None:
         self._child_exprs(stmt)
-        self._known_kind(stmt.target, stmt.line)
+        kind = self._known_kind(stmt.target, stmt.line)
+        name = stmt.target
+        if stmt.priority is not None and kind is not ast.Kind.WORKSHOP:
+            raise _error(stmt.line, f"'with priority' only works for a workshop, but {name} is a {kind}")
+        if kind is ast.Kind.WORKSHOP and stmt.end == "front":
+            hint = f"'Put X into {name} with priority P.'"
+            raise _error(stmt.line, f"{name} is a workshop, which has no front; use {hint}")
+        if kind is ast.Kind.WORKSHOP and stmt.priority is None:
+            raise _error(stmt.line, f"{name} is a workshop; say how urgent it is: 'Put X into {name} with priority P.'")
+        if kind is ast.Kind.SACK and stmt.end == "front":
+            raise _error(
+                stmt.line, f"{name} is a sack, which only grows at the back; use a chimney to put at the front"
+            )
 
     def _stmt_Remove(self, stmt: ast.Remove) -> None:
         self._child_exprs(stmt)
         self._known_kind(stmt.source, stmt.line)
 
     def _stmt_Take(self, stmt: ast.Take) -> None:
-        self._known_kind(stmt.source, stmt.line)
+        kind = self._known_kind(stmt.source, stmt.line)
+        name = stmt.source
+        if kind not in TAKE_KINDS:
+            hint = "use a sack, chimney or workshop"
+            raise _error(stmt.line, f"'Take' does not work on {name}, which is a {kind}; {hint}")
+        if kind is ast.Kind.WORKSHOP and stmt.end != "natural":
+            raise _error(
+                stmt.line, f"{name} is a workshop, which has no {stmt.end}; 'Take X from {name}.' takes the most urgent"
+            )
+        if stmt.priority_name is not None and kind is not ast.Kind.WORKSHOP:
+            hint = f"write 'Take X from {name}.'"
+            raise _error(stmt.line, f"Only a workshop has priorities, but {name} is a {kind}; {hint}")
         self._assign(stmt.name, UNKNOWN, stmt.line)
         if stmt.priority_name is not None:
             self._assign(stmt.priority_name, UNKNOWN, stmt.line)

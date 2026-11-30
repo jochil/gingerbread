@@ -1,0 +1,15 @@
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    A workshop called empty-shop.
+    A workshop called single holds "solo" with priority 5.
+    A workshop called w holds "c", "d" with priority 3.
+    Put "a" into w with priority 1.
+    Put "b" into w with priority 2.
+    Put "e" into empty-shop with priority 0.
+    Take early from w.
+    Take job and urgency from w.
+    Take later from w.
+    Take alone from single.
+    The elves whisper early, job, urgency, later, alone, the size of w, the size of empty-shop.
+    Santa receives a star for urgency plus the size of w.

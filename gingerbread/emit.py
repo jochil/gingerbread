@@ -153,8 +153,7 @@ def _pystr(value: str) -> str:
 
 MILESTONE = {
     **dict.fromkeys(
-        "Take Report ExprStmt ReadAs ForEachMatch Recipe Matches EveryMatch Top SpanRange SpanLength "
-        "Overlap Merged Call".split(),
+        "Report ExprStmt ReadAs ForEachMatch Recipe Matches EveryMatch Call".split(),
         "M2",
     ),
     **dict.fromkeys(
@@ -169,17 +168,13 @@ MILESTONE = {
 }
 
 KIND_MILESTONE = {
-    Kind.SACK: "M2",
-    Kind.CHIMNEY: "M2",
-    Kind.WORKSHOP: "M2",
-    Kind.SPAN: "M2",
     Kind.FLOORPLAN: "M3",
     Kind.GARLAND: "M4",
     Kind.FAMILY: "M4",
     Kind.ROADS: "M4",
 }
 
-M1_COLLECTIONS = (Kind.LIST, Kind.STOCKING, Kind.LEDGER, Kind.TALLY)
+COLLECTIONS = (Kind.LIST, Kind.STOCKING, Kind.LEDGER, Kind.TALLY, Kind.SACK, Kind.CHIMNEY, Kind.WORKSHOP, Kind.SPAN)
 KEYED = (Kind.LEDGER, Kind.TALLY)  # iterate with .items() for two names
 
 DIRECTION_HELPERS = {d: d.upper().replace("-", "_") for d in ast.DIRECTIONS}
@@ -366,15 +361,26 @@ class _Emitter:
 
     def stmt_Create(self, node: ast.Create) -> None:
         kind = node.kind
-        if kind not in M1_COLLECTIONS:
+        if kind not in COLLECTIONS:
             raise self.kind_error(node, "creating", node.name, kind)
-        if node.priority is not None:
+        if node.priority is not None and kind != Kind.WORKSHOP:
             raise GingerbreadError(node.line, f"`with priority` only works for a workshop, not a {kind}")
         if node.default is not None and kind != Kind.LEDGER:
             raise GingerbreadError(node.line, f"`with default` only works for a ledger, not a {kind}")
-        items = ", ".join(self.expr(item).text for item in node.items)
-        if kind == Kind.LIST:
+        if kind == Kind.WORKSHOP:
+            self.create_workshop(node)
+            return
+        items = ", ".join(_paren(self.expr(item), COND) for item in node.items)
+        if kind in (Kind.LIST, Kind.SACK):
             value = f"[{items}]"
+        elif kind == Kind.CHIMNEY:
+            self.imports.add("from collections import deque")
+            value = f"deque([{items}])" if node.items else "deque()"
+        elif kind == Kind.SPAN:
+            if len(node.items) != 2:
+                count = len(node.items)
+                raise GingerbreadError(node.line, f"a span holds exactly two numbers (low and high), not {count}")
+            value = f"({items})"
         elif kind == Kind.STOCKING:
             value = f"{{{items}}}" if node.items else "set()"
         elif kind == Kind.TALLY:
@@ -387,6 +393,27 @@ class _Emitter:
                 )
             value = self.ledger_value(node.default)
         self.w.line(f"{self.name(node.name)} = {value}")
+
+    def create_workshop(self, node: ast.Create) -> None:
+        """`[]`, or `[(p, next(TIE), x), …]` (heapified when it holds several items)."""
+        name = self.name(node.name)
+        if not node.items:
+            if node.priority is not None:
+                raise GingerbreadError(node.line, "`with priority` needs items: `… holds X with priority P.`")
+            self.w.line(f"{name} = []")
+            return
+        if node.priority is None:
+            raise GingerbreadError(node.line, f"items in the workshop {node.name} need `with priority P`")
+        entries = ", ".join(self.workshop_entry(item, node.priority) for item in node.items)
+        self.w.line(f"{name} = [{entries}]")
+        if len(node.items) > 1:
+            self.imports.add("import heapq")
+            self.w.line(f"heapq.heapify({name})")
+
+    def workshop_entry(self, value: ast.Expr, priority: ast.Expr) -> str:
+        """`(p, next(TIE), x)`: the TIE counter keeps equal priorities from comparing the items."""
+        self.helpers.add("TIE")
+        return f"({_paren(self.expr(priority), COND)}, next(TIE), {_paren(self.expr(value), COND)})"
 
     def ledger_value(self, default: ast.Expr | None) -> str:
         if default is None:
@@ -401,27 +428,59 @@ class _Emitter:
     def stmt_Put(self, node: ast.Put) -> None:
         verb = "Put … at the front of" if node.end == "front" else "Put … into"
         kind = self.collection_kind(node, verb, node.target)
-        if node.priority is not None:
+        if node.priority is not None and kind != Kind.WORKSHOP:
             raise GingerbreadError(node.line, f"`with priority` only works for a workshop, not a {kind}")
         target, value = self.name(node.target), self.expr(node.value).text
-        if kind == Kind.LIST and node.end == "front":
+        if kind == Kind.WORKSHOP and node.end == "back":
+            if node.priority is None:
+                raise GingerbreadError(
+                    node.line, f"{node.target} is a workshop: write `Put X into {node.target} with priority P.`"
+                )
+            self.imports.add("import heapq")
+            self.w.line(f"heapq.heappush({target}, {self.workshop_entry(node.value, node.priority)})")
+        elif kind == Kind.LIST and node.end == "front":
             self.w.line(f"{target}.insert(0, {value})")
-        elif kind == Kind.LIST:
+        elif kind == Kind.CHIMNEY and node.end == "front":
+            self.w.line(f"{target}.appendleft({value})")
+        elif kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY) and node.end == "back":
             self.w.line(f"{target}.append({value})")
         elif kind == Kind.STOCKING and node.end == "back":
             self.w.line(f"{target}.add({value})")
         else:
             raise self.kind_error(node, verb, node.target, kind)
 
+    def stmt_Take(self, node: ast.Take) -> None:
+        verb = "Take … from" if node.end == "natural" else f"Take … from the {node.end} of"
+        kind = self.collection_kind(node, verb, node.source)
+        source, name = self.name(node.source), self.name(node.name)
+        if node.priority_name is not None and kind != Kind.WORKSHOP:
+            raise GingerbreadError(node.line, f"only a workshop has priorities, not a {kind} ({node.source})")
+        if kind == Kind.WORKSHOP and node.end == "natural":
+            self.imports.add("import heapq")
+            priority = self.name(node.priority_name) if node.priority_name is not None else "_"
+            self.w.line(f"{priority}, _, {name} = heapq.heappop({source})")
+        elif kind == Kind.SACK and node.end in ("natural", "back"):
+            self.w.line(f"{name} = {source}.pop()")
+        elif kind == Kind.SACK:
+            self.w.line(f"{name} = {source}.pop(0)")
+        elif kind == Kind.CHIMNEY and node.end in ("natural", "front"):
+            self.w.line(f"{name} = {source}.popleft()")
+        elif kind == Kind.CHIMNEY:
+            self.w.line(f"{name} = {source}.pop()")
+        else:
+            raise self.kind_error(node, verb, node.source, kind)
+
     def stmt_Remove(self, node: ast.Remove) -> None:
         kind = self.collection_kind(node, "Remove", node.source)
         source, value = self.name(node.source), self.expr(node.value).text
-        if kind == Kind.LIST:
+        if kind in (Kind.LIST, Kind.SACK, Kind.CHIMNEY):
             self.w.line(f"{source}.remove({value})")
         elif kind == Kind.STOCKING:
             self.w.line(f"{source}.discard({value})")
-        else:
+        elif kind in KEYED:
             self.w.line(f"del {source}[{value}]")
+        else:
+            raise self.kind_error(node, "Remove", node.source, kind)
 
     def stmt_Count(self, node: ast.Count) -> None:
         kind = self.collection_kind(node, "Count", node.target)
@@ -531,6 +590,8 @@ class _Emitter:
             return expr.kind
         if isinstance(expr, ast.BinOp) and expr.op in ("intersect", "union", "difference"):
             return Kind.STOCKING
+        if isinstance(expr, ast.SpanRange):
+            return Kind.SPAN
         return Kind.UNKNOWN
 
     def collection_kind(self, node: ast.Node, verb: str, name: str) -> Kind:
@@ -542,7 +603,7 @@ class _Emitter:
                 f"`{verb}` depends on what {name} is. Tell me what {name} is, "
                 f"e.g. `A list called {name}.` or `Let {name} be … as a stocking.`",
             )
-        if kind not in M1_COLLECTIONS:
+        if kind not in COLLECTIONS:
             raise self.kind_error(node, verb, name, kind)
         return kind
 
@@ -627,8 +688,11 @@ class _Emitter:
     # operators
 
     def expr_BinOp(self, node: ast.BinOp) -> Code:
-        if node.op not in BINARY:
-            raise GingerbreadError(node.line, f"`is within` (spans) comes in M2: `{node.sentence}`")
+        if node.op == "within":
+            self.span_operand(node, node.right, "`is within`")
+            low, high = self.span_bounds(node.right)
+            value = _paren(self.expr(node.left), CMP + 1)
+            return Code(f"{_paren(low, CMP + 1)} <= {value} <= {_paren(high, CMP + 1)}", CMP)
         return _binary(node.op, self.expr(node.left), self.expr(node.right))
 
     def expr_UnaryOp(self, node: ast.UnaryOp) -> Code:
@@ -718,11 +782,25 @@ class _Emitter:
         return Code(f"[list(line) for line in {_paren(block, OR)} if line.strip()]")
 
     def expr_AsKind(self, node: ast.AsKind) -> Code:
-        func = {Kind.LIST: "list", Kind.STOCKING: "set", Kind.LEDGER: "dict", Kind.TALLY: "Counter"}.get(node.kind)
+        func = {
+            Kind.LIST: "list",
+            Kind.SACK: "list",
+            Kind.CHIMNEY: "deque",
+            Kind.SPAN: "tuple",
+            Kind.STOCKING: "set",
+            Kind.LEDGER: "dict",
+            Kind.TALLY: "Counter",
+        }.get(node.kind)
+        if node.kind == Kind.WORKSHOP:
+            raise GingerbreadError(
+                node.line, "`as a workshop` needs a priority per item; create a workshop and put items with priorities"
+            )
         if func is None:
             raise self.kind_error(node, "as a …", "the value", node.kind)
         if node.kind == Kind.TALLY:
             self.imports.add("from collections import Counter")
+        if node.kind == Kind.CHIMNEY:
+            self.imports.add("from collections import deque")
         return self.call(func, node.operand)
 
     # value forms
@@ -789,7 +867,7 @@ class _Emitter:
         kind = self.expr_kind(node.operand)
         if kind == Kind.FLOORPLAN:
             return Code(f"[row[:] for row in {_paren(self.expr(node.operand), OR)}]")
-        if kind == Kind.UNKNOWN:  # strings and tuples have no .copy()
+        if kind in (Kind.UNKNOWN, Kind.SPAN):  # strings and tuples have no .copy()
             self.imports.add("import copy")
             return self.call("copy.copy", node.operand)
         return self.method(node.operand, "copy")
@@ -872,6 +950,44 @@ class _Emitter:
     def expr_MostCommon(self, node: ast.MostCommon) -> Code:
         self.keyed(node, node.tally, "`the N most common in`", (Kind.TALLY,))
         return self.method(node.tally, "most_common", node.count)
+
+    # sack and span (spans are inclusive `(lo, hi)` tuples)
+
+    def expr_Top(self, node: ast.Top) -> Code:
+        kind = self.expr_kind(node.source)
+        if kind not in (Kind.SACK, Kind.LIST, Kind.UNKNOWN):
+            raise GingerbreadError(node.line, f"`the top of` only works on a sack, not a {kind}")
+        return Code(f"{_paren(self.expr(node.source), ATOM)}[-1]")
+
+    def span_operand(self, node: ast.Node, operand: ast.Expr, what: str) -> None:
+        kind = self.expr_kind(operand)
+        if kind not in (Kind.SPAN, Kind.UNKNOWN):
+            raise GingerbreadError(node.line, f"{what} works on a span, not a {kind}")
+
+    def span_bounds(self, span: ast.Expr) -> tuple[Code, Code]:
+        """Low and high end of a span: the parts of `the span from A to B`, else `s[0]` and `s[1]`."""
+        if isinstance(span, ast.SpanRange):
+            return self.expr(span.low), self.expr(span.high)
+        base = _paren(self.expr(span), ATOM)
+        return Code(f"{base}[0]"), Code(f"{base}[1]")
+
+    def expr_SpanRange(self, node: ast.SpanRange) -> Code:
+        return Code(f"({_paren(self.expr(node.low), COND)}, {_paren(self.expr(node.high), COND)})")
+
+    def expr_SpanLength(self, node: ast.SpanLength) -> Code:
+        self.span_operand(node, node.span, "`the length of`")
+        low, high = self.span_bounds(node.span)
+        return _binary("add", _binary("sub", high, low), Code("1"))
+
+    def expr_Overlap(self, node: ast.Overlap) -> Code:
+        for operand in (node.first, node.second):
+            self.span_operand(node, operand, "`the overlap of`")
+        self.helpers.add("overlap")
+        return self.call("overlap", node.first, node.second)
+
+    def expr_Merged(self, node: ast.Merged) -> Code:
+        self.helpers.add("merge_spans")
+        return self.call("merge_spans", node.spans)
 
     # floorplan basics (the rest of the grid forms come in M3)
 

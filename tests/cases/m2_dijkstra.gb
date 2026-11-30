@@ -1,0 +1,18 @@
+The elves unwrapped the gifts as lines called edges.
+
+Part one:
+    A ledger called best.
+    A workshop called queue holds "A" with priority 0.
+    best at "A" is now 0.
+    While queue is not empty:
+        Take place and cost from queue.
+        If cost is more than best at place:
+            Skip.
+        For each edge in edges:
+            Unpack the words of edge into here, there and weight.
+            If here is place:
+                Let next-cost be cost plus the number in weight.
+                If there is not in best or next-cost is less than best at there:
+                    best at there is now next-cost.
+                    Put there into queue with priority next-cost.
+    Santa receives a star for best at "E".

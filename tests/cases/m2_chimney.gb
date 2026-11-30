@@ -1,0 +1,18 @@
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    A chimney called q.
+    A chimney called belt holds 1, 2.
+    Put 3 into belt.
+    Put 0 at the front of belt.
+    Take a from belt.
+    Take b from the back of belt.
+    Take c from the front of belt.
+    Put c into q.
+    The elves whisper a, b, c, belt, q.
+    Santa receives a star for the size of belt.
+
+Part two:
+    Let waiting be values as a chimney.
+    Take head from waiting.
+    Santa receives a star for head times the size of waiting.

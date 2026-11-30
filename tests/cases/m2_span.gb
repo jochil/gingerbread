@@ -1,0 +1,16 @@
+The elves unwrapped the gifts as number lines called pairs.
+Let spans be the list of p as a span for each p in pairs.
+
+Part one:
+    Let a be the span from 1 to 5.
+    Let b be the span from 4 to 9.
+    Let common be the overlap of a and b.
+    Let apart be the overlap of a and the span from 6 to 7.
+    The elves whisper common, apart, 5 is within a, 6 is within a.
+    The elves whisper the length of a, the length of the span from 3 to 3, 7 is within the span from 6 to 9.
+    Santa receives a star for spans merged.
+
+Part two:
+    A span called whole holds 2, 8.
+    Let covered be the sum of the length of s for each s in spans merged.
+    Santa receives a star for covered plus the length of whole.

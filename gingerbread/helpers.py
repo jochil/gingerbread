@@ -71,6 +71,27 @@ REGISTRY: dict[str, Helper] = {
         "    return result",
         deps=["NORTH", "EAST", "SOUTH", "WEST", "move"],
     ),
+    # spans (M2): inclusive (lo, hi) tuples
+    "overlap": Helper(
+        "def overlap(a, b):\n"
+        '    """The span that the inclusive spans a and b share, or None if they share no number."""\n'
+        "    lo, hi = max(a[0], b[0]), min(a[1], b[1])\n"
+        "    return (lo, hi) if lo <= hi else None"
+    ),
+    "merge_spans": Helper(
+        "def merge_spans(spans):\n"
+        '    """Inclusive spans sorted by start, with overlapping spans merged into one.\n'
+        "\n"
+        "    Spans merge only if they share a number. Adjacent spans such as (1, 3) and (4, 6) stay separate.\n"
+        '    """\n'
+        "    merged = []\n"
+        "    for lo, hi in sorted(spans):\n"
+        "        if merged and lo <= merged[-1][1]:\n"
+        "            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))\n"
+        "        else:\n"
+        "            merged.append((lo, hi))\n"
+        "    return merged"
+    ),
     # input and output (M1)
     "split_blocks": Helper(
         "def split_blocks(lines):\n"
