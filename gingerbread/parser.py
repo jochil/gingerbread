@@ -411,6 +411,14 @@ class _Parser:
         c.i += 1
         return t.value
 
+    def article_name(self, c: _Cursor) -> str:
+        """A NAME slot of Take, where the spec's own example has articles ("took a place from the
+        queue"). An article is skipped only when a name follows it, so `Take a from q.` binds `a`."""
+        nxt = c.word(1)
+        if c.word() in ARTICLES and nxt is not None and nxt not in RESERVED:
+            c.i += 1
+        return self.name(c)
+
     def names(self, c: _Cursor) -> tuple[str, ...]:
         """`NAME {, NAME} [and NAME]`"""
         result = [self.name(c)]
@@ -1186,15 +1194,15 @@ class _Parser:
     def s_take(self, c: _Cursor) -> A.Stmt:
         """`Take NAME [and NAME] from [[the] front|back of] NAME.`"""
         c.need("take")
-        name = self.name(c)
-        priority_name = self.name(c) if c.accept("and") else None
+        name = self.article_name(c)
+        priority_name = self.article_name(c) if c.accept("and") else None
         c.expect("from", after="in 'Take NAME from NAME'")
         end = "natural"
         k = 1 if c.word() in ARTICLES else 0
         if c.word(k) in ("front", "back") and c.word(k + 1) == "of":
             end = c.word(k)
             c.i += k + 2
-        source = self.name(c)
+        source = self.article_name(c)
         self.end(c)
         return A.Take(name, source, end, priority_name, **c.pos)
 
