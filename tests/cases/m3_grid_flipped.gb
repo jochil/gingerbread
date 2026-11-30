@@ -1,0 +1,9 @@
+This is the tale of day 4, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let mirrored be grid flipped.
+    mirrored at (0, 0) is now "X".
+    Show mirrored.
+    Note: the flipped grid is new, so grid itself does not change.
+    Santa receives a star for grid at (2, 0).

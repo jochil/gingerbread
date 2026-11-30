@@ -400,8 +400,6 @@ def test_invalid_verb_for_kind_names_line_and_kind(statements, words):
     ("statement", "milestone"),
     [
         (st(A.Create, Kind.GARLAND, "g", line=5), "M4"),
-        (st(A.Let, "y", x(A.PlaceWhere, n("rows"), i(1)), line=5), "M3"),
-        (st(A.Let, "y", x(A.GridPlaces, n("rows")), line=5), "M3"),
         (st(A.Create, Kind.FAMILY, "f", line=5), "M4"),
         (st(A.ForPairs, ("a", "b"), n("rows"), (), line=5), "M4"),
     ],

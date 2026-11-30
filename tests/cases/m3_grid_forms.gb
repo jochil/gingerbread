@@ -1,0 +1,24 @@
+This is the tale of day 7, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let start be the place where grid shows "S".
+    Let rocks be the places in grid showing "#".
+    The elves whisper start, the size of rocks, the size of the places in grid.
+    Let heading be the direction called ">".
+    The elves whisper heading turned left, heading turned right, heading turned around.
+    Let ahead be start moved heading.
+    If ahead is inside grid and grid shows "#" at ahead:
+        The elves whisper "blocked at", ahead.
+    Let rotated be grid turned right.
+    Show rotated.
+    Let mirrored be grid flipped.
+    Show mirrored.
+    Let cols be the columns of grid.
+    Show cols.
+    Santa receives a star for the place where rotated shows "S".
+
+Part two:
+    Note: rotating the flipped grid gives the columns, so both read the same.
+    Let turned-flipped be (grid flipped) turned right.
+    Santa receives a star for turned-flipped is the columns of grid.

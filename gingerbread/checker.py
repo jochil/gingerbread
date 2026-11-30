@@ -524,6 +524,10 @@ class _Checker:
                 return ast.Kind.SPAN  # the overlap may also be `nothing`
             case ast.Merged():
                 return ast.Kind.LIST
+            case ast.Flipped(grid=grid) | ast.Columns(grid=grid) | ast.Turned(operand=grid):
+                # a new grid from a known floorplan (`turned` on anything else turns a direction)
+                if self._expr_kind(grid) is ast.Kind.FLOORPLAN:
+                    return ast.Kind.FLOORPLAN
         return UNKNOWN
 
     # --- statements ---------------------------------------------------------------------------------
@@ -874,6 +878,12 @@ class _Checker:
             case ast.Matches() | ast.EveryMatch():
                 _check_pattern(expr.pattern, expr.names, expr.line)
                 self._child_exprs(expr)
+            case ast.Turned(way="left" | "around") if self._expr_kind(expr.operand) is ast.Kind.FLOORPLAN:
+                raise _error(
+                    expr.line,
+                    f"A floorplan can only be turned right, not {expr.way}. "
+                    "Turn it right three times to turn it left, or twice to turn it around",
+                )
             case ast.BinOp(op="add", left=ast.Direction()) | ast.BinOp(op="add", right=ast.Direction()):
                 raise _error(expr.line, "Use 'P moved D' to move a place; 'plus' would join the tuples")
             case _:

@@ -1,0 +1,18 @@
+This is the tale of day 6, 2024.
+The elves unwrapped the gifts as a floorplan called lab.
+
+Part one:
+    Note: the guard walks ahead, turns right at every "#", and stops once she leaves the lab.
+    Let guard be the place where lab shows "^".
+    Let heading be the direction called "^".
+    A stocking called visited.
+    Repeat forever:
+        Put guard into visited.
+        Let ahead be guard moved heading.
+        If not ahead is inside lab:
+            Stop.
+        If lab shows "#" at ahead:
+            heading is now heading turned right.
+        Otherwise:
+            guard is now ahead.
+    Santa receives a star for the size of visited.

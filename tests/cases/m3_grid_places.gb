@@ -1,0 +1,10 @@
+This is the tale of day 2, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let rocks be the places in grid showing "#".
+    The elves whisper rocks.
+    Santa receives a star for the size of rocks.
+
+Part two:
+    Santa receives a star for the size of the places in grid.

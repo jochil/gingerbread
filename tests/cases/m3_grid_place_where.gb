@@ -1,0 +1,10 @@
+This is the tale of day 1, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let start be the place where grid shows "S".
+    Santa receives a star for start.
+
+Part two:
+    Note: nothing shows "X", so there is no such place.
+    Santa receives a star for the place where grid shows "X".

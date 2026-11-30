@@ -1,0 +1,12 @@
+This is the tale of day 6, 2024.
+The elves unwrapped the gifts as lines called moves.
+
+Part one:
+    Let spot be (0, 0).
+    For each arrow in moves:
+        Let heading be the direction called arrow.
+        spot is now spot moved heading.
+    Santa receives a star for spot.
+
+Part two:
+    Santa receives a star for the direction called "<" is west.

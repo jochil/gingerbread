@@ -155,9 +155,6 @@ def _pystr(value: str) -> str:
 
 MILESTONE = {
     **dict.fromkeys(
-        "DirectionCalled Flipped Columns PlaceWhere GridPlaces".split(), "M3"
-    ),
-    **dict.fromkeys(
         "Rotate Join AddRoad RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
         "ForProduct ForWindows Related Groups GroupCount RoadsFrom RoadLength RoadPlaces TopoOrder "
         "SmallestWhere PolygonArea PolygonInnerPoints".split(),
@@ -166,7 +163,6 @@ MILESTONE = {
 }
 
 KIND_MILESTONE = {
-    Kind.FLOORPLAN: "M3",
     Kind.GARLAND: "M4",
     Kind.FAMILY: "M4",
     Kind.ROADS: "M4",
@@ -857,6 +853,10 @@ class _Emitter:
             return Kind.STOCKING
         if isinstance(expr, ast.SpanRange):
             return Kind.SPAN
+        if isinstance(expr, (ast.Flipped, ast.Columns, ast.Turned, ast.Copy)):  # mirrors the checker
+            inner = expr.grid if isinstance(expr, (ast.Flipped, ast.Columns)) else expr.operand
+            if self.expr_kind(inner) == Kind.FLOORPLAN:
+                return Kind.FLOORPLAN
         return Kind.UNKNOWN
 
     def collection_kind(self, node: ast.Node, verb: str, name: str) -> Kind:
@@ -1363,7 +1363,7 @@ class _Emitter:
         self.helpers.add("merge_spans")
         return self.call("merge_spans", node.spans)
 
-    # floorplan basics (the rest of the grid forms come in M3)
+    # floorplans and directions (spec: Built-in data structures -> Floorplan)
 
     def grid(self, grid: ast.Expr) -> str:
         return _paren(self.expr(grid), ATOM)
@@ -1406,13 +1406,33 @@ class _Emitter:
 
     def expr_Turned(self, node: ast.Turned) -> Code:
         if self.expr_kind(node.operand) == Kind.FLOORPLAN:
-            raise GingerbreadError(node.line, f"turning a floorplan comes in M3: `{node.sentence}`")
+            if node.way != "right":  # the checker reports this; hand-built ASTs may still get here
+                raise GingerbreadError(node.line, f"a floorplan can only be turned right: `{node.sentence}`")
+            return Code(f"[list(r) for r in zip(*{self.grid(node.operand)}[::-1])]")
         if node.way == "around":
             d = _paren(self.expr(node.operand), ATOM)
             return Code(f"(-{d}[0], -{d}[1])")
         helper = "turn_left" if node.way == "left" else "turn_right"
         self.helpers.add(helper)
         return self.call(helper, node.operand)
+
+    def expr_Flipped(self, node: ast.Flipped) -> Code:
+        return Code(f"[row[:] for row in {self.grid(node.grid)}[::-1]]")
+
+    def expr_Columns(self, node: ast.Columns) -> Code:
+        return Code(f"[list(c) for c in zip(*{self.grid(node.grid)})]")
+
+    def expr_PlaceWhere(self, node: ast.PlaceWhere) -> Code:
+        self.helpers.add("find")
+        return self.call("find", node.grid, node.char)
+
+    def expr_GridPlaces(self, node: ast.GridPlaces) -> Code:
+        self.helpers.add("places")
+        return self.call("places", node.grid, *([node.char] if node.char is not None else []))
+
+    def expr_DirectionCalled(self, node: ast.DirectionCalled) -> Code:
+        self.helpers.add("ARROWS")
+        return Code(f"ARROWS[{_paren(self.expr(node.symbol), COND)}]")
 
 
 class _SearchLoop:

@@ -48,6 +48,10 @@ REGISTRY: dict[str, Helper] = {
     "SOUTH_WEST": _direction("SOUTH_WEST", (1, -1)),
     "WEST": _direction("WEST", (0, -1)),
     "NORTH_WEST": _direction("NORTH_WEST", (-1, -1)),
+    "ARROWS": Helper(
+        'ARROWS = {"^": NORTH, ">": EAST, "v": SOUTH, "<": WEST, "U": NORTH, "R": EAST, "D": SOUTH, "L": WEST}',
+        deps=["NORTH", "EAST", "SOUTH", "WEST"],
+    ),
     # grid functions (M3)
     "move": Helper(
         "def move(p, d, n=1):\n"
@@ -60,6 +64,23 @@ REGISTRY: dict[str, Helper] = {
     "turn_right": Helper(
         "def turn_right(d):\n"
         "    return (d[1], -d[0])"
+    ),
+    "find": Helper(
+        "def find(grid, ch):\n"
+        "    for r, row in enumerate(grid):\n"
+        "        for c, x in enumerate(row):\n"
+        "            if x == ch:\n"
+        "                return (r, c)\n"
+        "    return None"
+    ),
+    "places": Helper(
+        "def places(grid, ch=None):\n"
+        "    result = []\n"
+        "    for r, row in enumerate(grid):\n"
+        "        for c, x in enumerate(row):\n"
+        "            if ch is None or x == ch:\n"
+        "                result.append((r, c))\n"
+        "    return result"
     ),
     "neighbors4": Helper(
         "def neighbors4(grid, p):\n"

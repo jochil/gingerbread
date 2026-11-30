@@ -1,0 +1,8 @@
+This is the tale of day 5, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let cols be the columns of grid.
+    For each col in cols:
+        The elves whisper col joined by "".
+    Santa receives a star for the count of col in cols where "S" is in col.

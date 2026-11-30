@@ -1,0 +1,14 @@
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let rotated be grid turned right.
+    Show rotated.
+    Santa receives a star for rotated at (0, 2).
+
+Part two:
+    Note: four quarter turns give the grid back.
+    Let again be grid.
+    For every k below 4:
+        again is now again turned right.
+    Santa receives a star for again is grid.
