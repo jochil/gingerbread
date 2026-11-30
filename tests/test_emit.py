@@ -307,7 +307,7 @@ PRECEDENCE = [
     (op("pow", i(-2), i(2)), "(-2) ** 2"),
     (op("sub", a, i(-2)), "a - -2"),
     (un("not", op("or", a, b)), "not (a or b)"),
-    (un("not", op("eq", a, b)), "not a == b"),
+    (un("not", op("eq", a, b)), "a != b"),  # `not` flips a single comparison
     (op("and", op("or", a, b), c), "(a or b) and c"),
     (op("or", op("and", a, b), c), "a and b or c"),
     (op("eq", op("lt", a, b), c), "(a < b) == c"),
@@ -323,7 +323,7 @@ PRECEDENCE = [
     (x(A.Size, op("add", a, b)), "len(a + b)"),
     (x(A.Between, op("add", a, i(1)), b, c), "b <= a + 1 <= c"),
     (un("empty", op("add", a, b)), "len(a + b) == 0"),
-    (un("not", un("empty", a)), "not len(a) == 0"),
+    (un("not", un("empty", a)), "len(a) != 0"),  # `not` flips a single comparison
     (x(A.MathFunc, "sign", (op("sub", a, b),)), "(a - b > 0) - (a - b < 0)"),
     (x(A.Last, a, op("add", b, i(1))), "a[-(b + 1):]"),
     (x(A.Items, a, b, op("sub", c, i(1))), "a[b:c - 1 + 1]"),

@@ -77,13 +77,18 @@ LAMBDA, COND, OR, AND, NOT, CMP, BOR, BXOR, BAND, SHIFT, ADD, MUL, UNARY, POW, A
 
 
 class Code:
-    """Python text of an expression and the precedence of its outermost operator."""
+    """Python text of an expression and the precedence of its outermost operator.
 
-    __slots__ = ("text", "prec")
+    `negation` is set only on a single `==` / `!=` comparison: the text of the same comparison with
+    the operator flipped, so `not` around it reads `a != b` instead of `not a == b`.
+    """
 
-    def __init__(self, text: str, prec: int = ATOM):
+    __slots__ = ("text", "prec", "negation")
+
+    def __init__(self, text: str, prec: int = ATOM, negation: str | None = None):
         self.text = text
         self.prec = prec
+        self.negation = negation
 
 
 def _paren(code: Code, min_prec: int) -> str:
@@ -116,13 +121,13 @@ BINARY = {
 }
 
 
-#: `==` / `!=` and the identity operator they become when `None` is on either side
-EQUALITY = {"eq": ("==", "is"), "ne": ("!=", "is not")}
+#: `==` / `!=` and their flipped operator; with `None` on either side they become `is` / `is not`
+EQUALITY = {"eq": ("ne", "==", "is"), "ne": ("eq", "!=", "is not")}
 
 
 def _equality(op: str, left: Code, right: Code) -> str:
     """`left == right` / `left != right`; a comparison with `None` uses `is` / `is not` (PEP 8)."""
-    symbol, identity = EQUALITY[op]
+    _, symbol, identity = EQUALITY[op]
     if "None" in (left.text, right.text):  # only `nothing` emits a bare `None`; names are lowercase
         symbol = identity
     return f"{_paren(left, CMP + 1)} {symbol} {_paren(right, CMP + 1)}"
@@ -131,13 +136,20 @@ def _equality(op: str, left: Code, right: Code) -> str:
 def _binary(op: str, left: Code, right: Code) -> Code:
     """`left op right` with the parentheses Python needs (comparisons never chain by accident)."""
     if op in EQUALITY:
-        return Code(_equality(op, left, right), CMP)
+        return Code(_equality(op, left, right), CMP, negation=_equality(EQUALITY[op][0], left, right))
     symbol, prec = BINARY[op]
     if prec == POW:  # right-associative; the right operand may be unary (`2 ** -1`)
         return Code(f"{_paren(left, ATOM)} ** {_paren(right, UNARY)}", POW)
     if prec == CMP:
         return Code(f"{_paren(left, CMP + 1)} {symbol} {_paren(right, CMP + 1)}", CMP)
     return Code(f"{_paren(left, prec)} {symbol} {_paren(right, prec + 1)}", prec)
+
+
+def _not(operand: Code) -> Code:
+    """`not operand`; a single `==` / `!=` comparison flips its operator instead."""
+    if operand.negation is not None:
+        return Code(operand.negation, CMP, negation=operand.text)
+    return Code(f"not {_paren(operand, NOT)}", NOT)
 
 
 def _neg(operand: Code) -> Code:
@@ -701,7 +713,7 @@ class _Emitter:
 
     def stmt_While(self, node: ast.While) -> None:
         cond = self.expr(node.cond)
-        text = f"not {_paren(cond, NOT)}" if node.negate else cond.text
+        text = _not(cond).text if node.negate else cond.text
         self.loop(f"while {text}", node.body)
 
     def stmt_ForEach(self, node: ast.ForEach) -> None:
@@ -1132,7 +1144,7 @@ class _Emitter:
         if node.op == "neg":
             return _neg(operand)
         if node.op == "not":
-            return Code(f"not {_paren(operand, NOT)}", NOT)
+            return _not(operand)
         size = Code(f"len({_paren(operand, COND)})")
         return _binary("eq" if node.op == "empty" else "gt", size, Code("0"))
 
