@@ -379,7 +379,7 @@ class _Parser:
             err = _error(ctx.line, f'I don\'t understand "{ctx.sentence}"', toks[0])
         else:
             err = _error(ctx.line, best.message, best.token or ctx.last)
-        err.suggestions = suggest(toks, ctx.opens_block)
+        err.suggestions = suggest(toks, ctx.opens_block, has_recipes=bool(self.recipes))
         raise err
 
     # --- shared pieces ---------------------------------------------------------------------------
@@ -1671,7 +1671,11 @@ def _template_index() -> tuple[list[tuple[str, tuple[str, ...], bool]], frozense
     return index, vocabulary
 
 
-def suggest(toks: list[Token], opens_block: bool = False, limit: int = 3) -> list[str]:
+#: Words people reach for out of habit, mapped to the sentence form they mean (first word only).
+SUGGESTION_SYNONYMS = {"print": "whisper", "say": "whisper", "output": "whisper", "set": "let", "return": "report"}
+
+
+def suggest(toks: list[Token], opens_block: bool = False, limit: int = 3, has_recipes: bool = True) -> list[str]:
     """The `limit` templates closest to a sentence that matched no form (spec: Design principle 9).
 
     Ranked by difflib.SequenceMatcher on the normalised word sequences; only ratios above
@@ -1681,11 +1685,17 @@ def suggest(toks: list[Token], opens_block: bool = False, limit: int = 3) -> lis
     (`Frobnicate the gizmo.`) gets no suggestions: any match would be a guess.
     """
     templates, vocabulary = _template_index()
+    toks = list(toks)
+    if toks and toks[0].kind == WORD and toks[0].value in SUGGESTION_SYNONYMS:
+        first = toks[0]
+        toks[0] = Token(WORD, SUGGESTION_SYNONYMS[first.value], first.text, first.line, first.col)
     words = _normalise(toks, vocabulary)
     if all(w == _SLOT for w in words):
         return []
     scored = []
     for order, (template, template_words, opens) in enumerate(templates):
+        if not has_recipes and "RECIPE" in template:
+            continue  # a program without recipes never needs a recipe template
         ratio = difflib.SequenceMatcher(None, words, template_words, autojunk=False).ratio()
         if ratio > SUGGESTION_CUTOFF:
             bonus = 0.1 if words[0] != _SLOT and words[0] == template_words[0] else 0.0

@@ -882,8 +882,8 @@ Part one:
 ```text
 day01.gb line 4: 'total' is a reserved word and cannot be a name. Did you mean:
     "Let NAME be X."
-    "RECIPE of X."
     "NAME is now X."
+    "Increase NAME by X."
 ```
 
 **A name that doesn't exist yet.** `is now`, `Increase`, `Decrease` and `Multiply` change a name, so
@@ -941,9 +941,9 @@ Part one:
 
 ```text
 day01.gb line 4: I don't understand "Print the size of rows." Did you mean:
-    "RECIPE of X."
-    "To RECIPE of NAME:"
+    "Whisper X."
     "Put X at the front of NAME."
+    "Take NAME from the back of NAME."
 ```
 
 **Kind unknown.** `Put`, `Remove`, `Count` and `For each k and v in` need to know whether a name is

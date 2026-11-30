@@ -302,3 +302,32 @@ def test_santa_received_a_star_is_the_answer_sentence():
     from gingerbread import lexer, parser
     program = parser.parse(lexer.lex("Part one:\n    Santa received a star for 3.\n"))
     assert type(program.parts[0].body[0]).__name__ == "Answer"
+
+
+def _suggestions(src):
+    from gingerbread import cli
+    from gingerbread.errors import GingerbreadError
+    try:
+        cli.transpile(src, "day01.gb")
+    except GingerbreadError as err:
+        return err.suggestions
+    raise AssertionError("expected an error")
+
+
+def test_no_recipe_templates_without_recipes():
+    src = "The elves unwrapped the gifts as lines called rows.\n\nPart one:\n    Print the size of rows.\n"
+    assert not any("RECIPE" in s for s in _suggestions(src))
+
+
+def test_recipe_templates_offered_when_the_program_has_recipes():
+    src = (
+        "To double of n:\n    Report n times 2.\n\n"
+        "Part one:\n    duble of 3.\n"
+    )
+    assert any("RECIPE" in s for s in _suggestions(src))
+
+
+def test_habit_verbs_map_to_their_sentence_form():
+    base = "The elves unwrapped the gifts as lines called rows.\n\nPart one:\n    "
+    assert _suggestions(base + "Print the size of rows.\n")[0] == "Whisper X."
+    assert _suggestions(base + "Set x to 3.\n")[0] == "Let NAME be X."
