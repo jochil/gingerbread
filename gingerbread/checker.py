@@ -45,8 +45,6 @@ FORMAT_KINDS = {ast.Format.FLOORPLAN: ast.Kind.FLOORPLAN, ast.Format.TEXT: ast.K
 
 #: statement field that names an existing collection (read, never bound)
 REFERENCE_FIELDS: dict[type, str] = {
-    ast.Count: "target",
-    ast.AddTo: "target",
     ast.Show: "name",
 }
 
@@ -201,6 +199,7 @@ class _Frame:
     loop_depth: int = 0
     fields: tuple[str, ...] = ()  # a search scope: the state's fields (for `Go to`)
     state_loops: list[str] = field(default_factory=list)  # names of the fixpoint/cycle-skip loops we are in
+    no_default: set[str] = field(default_factory=set)  # ledgers here that may have no default (`dict`)
     paths: set[str] = field(default_factory=set)  # search results here that remember their path
 
 
@@ -270,6 +269,8 @@ class _Checker:
         self.bind_lines: dict[tuple[str, str], int] = {}  # first line that binds each (scope, name)
         self.searches: list[tuple[str, ast.Search]] = []  # (function scope, search), for name hygiene
         self.state_loops: list[tuple[str, ast.Stmt]] = []  # (function scope, fixpoint/cycle skip), likewise
+        self.kind_history: dict[tuple[str, str], list[tuple[int, ast.Kind]]] = {}  # every binding: (line, kind)
+        self.kind_uses: list[tuple[str, str, ast.Kind, int, bool]] = []  # (scope, name, kind, line, unknown ok)
 
     # --- driver -------------------------------------------------------------------------------------
 
@@ -296,7 +297,7 @@ class _Checker:
         self.frames = []
         self._check_shared_calls()
         self._check_internal_names()
-        return ast.CheckedProgram(
+        checked = ast.CheckedProgram(
             program=self.program,
             kinds=self.kinds,
             python_names=self.python_names,
@@ -304,6 +305,34 @@ class _Checker:
             shared_names=self.shared_names,
             recipe_python_names=dict(self.recipe_python_names),
         )
+        self._check_kind_changes(checked)
+        return checked
+
+    def _check_kind_changes(self, checked: ast.CheckedProgram) -> None:
+        """A kind-dependent verb must see the kind the emitter will use: one kind per name and scope.
+
+        The emitter writes `Put`, `Take`, `Remove`, `Count`, `Add … to … in`, two-name `For each` and
+        the fixpoint snapshot from the one kind `CheckedProgram.kinds` records for the name (the kind
+        at the end of the scope). If the name has another kind there, because it was made again as
+        something else later in the scope or only on some paths, the Python would be wrong, so this
+        is an error that names both lines.
+        """
+        for scope, name, used, line, unknown_ok in self.kind_uses:
+            final = checked.kind(scope, name)
+            if final is used or (unknown_ok and final is UNKNOWN):
+                continue
+            owner: str | None = scope
+            while (owner, name) not in self.kind_history:
+                owner = ast.parent_scope(owner)
+            history = self.kind_history[(owner, name)]
+            changes = [at for at, kind in history if kind is not used]
+            other = next((at for at in changes if at > line), changes[-1] if changes else history[-1][0])
+            what = f"a {_kind_label(final)}" if final is not UNKNOWN else "something else on some paths"
+            raise _error(
+                line,
+                f"{name} is a {_kind_label(used)} here, but line {other} makes it {what}; "
+                f"a name keeps one kind in a part or recipe, so give the new {name} its own name",
+            )
 
     def _check_layout(self) -> None:
         """Shared setup comes before the parts; one unwrap; each part and recipe name appears once."""
@@ -471,6 +500,8 @@ class _Checker:
             self.kinds[key] = kind
             self.bind_lines[key] = line or self._line
         frame.paths.discard(name)
+        frame.no_default.discard(name)
+        self.kind_history.setdefault(key, []).append((line or self._line, kind))
         if frame.role == "shared" and export and name not in self.shared_names:
             self.shared_names.append(name)
         frame.env[name] = kind
@@ -512,7 +543,15 @@ class _Checker:
         kind = self._ref(name, line)
         if kind is UNKNOWN:
             raise _error(line, f'Tell me what {name} is, e.g. "A stocking called {name}." or "from {name} as a sack"')
+        self._kind_use(name, kind, line)
         return kind
+
+    def _kind_use(self, name: str, kind: ast.Kind, line: int, unknown_ok: bool = False) -> None:
+        """Remember that the Python written here depends on `name` being `kind` (see _check_kind_changes).
+
+        `unknown_ok`: the emitter's code for an unknown kind is right for every kind (`copy.deepcopy`).
+        """
+        self.kind_uses.append((self.frame.scope, name, kind, line, unknown_ok))
 
     @contextmanager
     def _temporary(self, names: Iterable[str]) -> Iterator[None]:
@@ -582,6 +621,8 @@ class _Checker:
     def _stmt_Let(self, stmt: ast.Let | ast.Assign) -> None:
         self._expr(stmt.value)
         self._assign(stmt.name, self._expr_kind(stmt.value), stmt.line)
+        if isinstance(stmt.value, ast.AsKind) and stmt.value.kind is ast.Kind.LEDGER:  # a plain `dict(…)`
+            self.frame.no_default.add(stmt.name)
 
     _stmt_Assign = _stmt_Let
 
@@ -623,6 +664,8 @@ class _Checker:
             example = f"'Let {stmt.name} be the span from 1 to 5.'"
             raise _error(stmt.line, f"A span holds exactly two numbers (low and high), e.g. {example}")
         self._assign(stmt.name, kind, stmt.line)
+        if kind is ast.Kind.LEDGER and stmt.default is None:
+            self.frame.no_default.add(stmt.name)
 
     def _stmt_Put(self, stmt: ast.Put) -> None:
         self._child_exprs(stmt)
@@ -655,6 +698,25 @@ class _Checker:
             )
 
     _stmt_Join = _stmt_AddRoad = _stmt_Rotate
+
+    def _stmt_Count(self, stmt: ast.Count | ast.AddTo) -> None:
+        """`Count X in t.` / `Add N to X in t.`: the emitter writes them for the name's kind.
+
+        `Add … to … in` a ledger made without `with default` would raise KeyError for a new key.
+        """
+        self._child_exprs(stmt)
+        kind = self._ref(stmt.target, stmt.line)
+        self._kind_use(stmt.target, kind, stmt.line)
+        index, _ = self._lookup(stmt.target)
+        if isinstance(stmt, ast.AddTo) and kind is ast.Kind.LEDGER and stmt.target in self.frames[index].no_default:
+            name = stmt.target
+            raise _error(
+                stmt.line,
+                f"{name} is a ledger without a default, so 'Add … to … in {name}' fails for a key it does not "
+                f"have yet; make it with 'A ledger called {name} with default 0.', or use a tally",
+            )
+
+    _stmt_AddTo = _stmt_Count
 
     def _stmt_Remove(self, stmt: ast.Remove) -> None:
         self._child_exprs(stmt)
@@ -726,9 +788,12 @@ class _Checker:
         Captures are never shared names, since `parse()` could not return a name that may be unbound.
         """
         before = dict(self.frame.env)
+        before_no_default = set(self.frame.no_default)
+        no_default = set(before_no_default) if stmt.otherwise is None else set()
         outcomes = []
         for branch in stmt.branches:
             self.frame.env = dict(before)
+            self.frame.no_default = set(before_no_default)
             self._expr(branch.cond)
             captures = _captures(branch.cond)
             for name in captures:
@@ -738,11 +803,15 @@ class _Checker:
                 if name not in before:
                     self.frame.env.pop(name, None)
             outcomes.append(self.frame.env)
+            no_default |= self.frame.no_default
         self.frame.env = dict(before)
+        self.frame.no_default = set(before_no_default)
         if stmt.otherwise is not None:
             self._block(stmt.otherwise.body)
+            no_default |= self.frame.no_default
         outcomes.append(self.frame.env)  # without `Otherwise:` this is `before`: no branch may run
         self.frame.env = _merge(outcomes)
+        self.frame.no_default = no_default  # a ledger has no default if some path left it without one
 
     # loops: their expressions are evaluated first, then the loop variables are bound in this scope
 
@@ -751,10 +820,12 @@ class _Checker:
         for name in names:
             self._assign(name, UNKNOWN, stmt.line, export=False)
         before = dict(self.frame.env)
+        before_no_default = set(self.frame.no_default)
         self.frame.loop_depth += 1
         self._block(stmt.body)
         self.frame.loop_depth -= 1
         self.frame.env = _merge([before, self.frame.env])  # the body may run zero times
+        self.frame.no_default |= before_no_default
 
     def _stmt_ForEach(self, stmt: ast.ForEach) -> None:
         if len(stmt.names) == 2 and stmt.index_name is None and isinstance(stmt.iterable, ast.Name):
@@ -783,6 +854,8 @@ class _Checker:
     def _stmt_RepeatUntilStable(self, stmt: ast.RepeatUntilStable | ast.RepeatSkippingCycles) -> None:
         """Fixpoint and cycle skip: NAME must exist; the loop's internals are `NAME_`-prefixed."""
         kind = self._ref(stmt.name, stmt.line)
+        if isinstance(stmt, ast.RepeatUntilStable):  # the snapshot is copied by kind
+            self._kind_use(stmt.name, kind, stmt.line, unknown_ok=True)
         if isinstance(stmt, ast.RepeatUntilStable) and kind is ast.Kind.FAMILY:
             hint = f"repeat until the groups of {stmt.name} stop changing"
             raise _error(stmt.line, f"A family cannot be compared with its earlier self; {hint}")
