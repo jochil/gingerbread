@@ -23,24 +23,26 @@ Contents:
 
 1. [Quick start](#quick-start)
 2. [A 10-minute tour](#a-10-minute-tour)
-3. [How a program is built](#how-a-program-is-built)
-4. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
+3. [Examples](#examples): [simple programs](#simple-programs) and
+   [past Advent of Code puzzles](#past-advent-of-code-puzzles)
+4. [How a program is built](#how-a-program-is-built)
+5. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
    [workshops](#workshops-priority-queues) and [spans](#spans-inclusive-ranges)
-5. [Reading messy input](#reading-messy-input): [patterns](#patterns),
+6. [Reading messy input](#reading-messy-input): [patterns](#patterns),
    [`matches`](#whole-lines-matches), [`Read … as`](#reading-a-line-you-know-read--as),
    [scanning](#scanning-for-each-match-of-and-every-match-of) and [`Unpack` and `Swap`](#unpack-and-swap)
-6. [Recipes](#recipes)
-7. [Floorplans](#floorplans): [finding places](#finding-places),
+7. [Recipes](#recipes)
+8. [Floorplans](#floorplans): [finding places](#finding-places),
    [turning and flipping the grid](#turning-and-flipping-the-grid), [arrows](#arrows) and
    [a guard on patrol](#example-a-guard-on-patrol)
-8. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
+9. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
    [the shortest way](#the-shortest-way), [the cheapest way](#the-cheapest-way),
    [every reachable state](#every-reachable-state), [every way](#every-way) and
    [remembering the path](#remembering-the-path)
-9. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
-10. [Errors and how to fix them](#errors-and-how-to-fix-them)
-11. [The gb command](#the-gb-command)
-12. [Coming later](#coming-later)
+10. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
+11. [Errors and how to fix them](#errors-and-how-to-fix-them)
+12. [The gb command](#the-gb-command)
+13. [Coming later](#coming-later)
 
 ## Quick start
 
@@ -251,6 +253,1218 @@ def part1(lines):
 `ints` is a small helper that `gb` copies into the file because `the number in` needs it. A day
 file never imports Gingerbread.
 
+## Examples
+
+Complete programs, each with its input and the output it prints. Every one is tested like the rest
+of this manual, so you can copy one into a `dayNN.gb`, run it, and change it. The first section has
+small classic exercises, the second section past Advent of Code puzzles on their official examples.
+Both go from easy to harder.
+
+### Simple programs
+
+#### Sum and average
+
+`as numbers called values` reads every whole number in the input, wherever it stands. `the sum of`,
+`the least of` and `the greatest of` work on any list, and `divided by` rounds down, so the average
+of these six numbers is a whole number.
+
+```gingerbread
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    Santa receives a star for the sum of values.
+
+Part two:
+    Let mean be the sum of values divided by the size of values.
+    The elves whisper "from", the least of values, "to", the greatest of values.
+    Santa receives a star for mean.
+```
+
+```input
+4 8 15
+16 23 42
+```
+
+```output
+part1: 108
+from 4 to 42
+part2: 18
+```
+
+#### FizzBuzz
+
+The classic: say Fizz for multiples of 3, Buzz for multiples of 5, FizzBuzz for both, and the number
+otherwise. It shows `If` … `Otherwise if` … `Otherwise`, `modulo`, and `whisper` for printing. The
+answers count the Fizz-or-Buzz numbers and add up the plain ones, with `the count of … where` and
+`the sum of … for each … where`.
+
+```gingerbread
+The elves unwrapped the gifts as numbers called values.
+
+Part one:
+    For each n in values:
+        If n modulo 15 is 0:
+            The elves whisper "FizzBuzz".
+        Otherwise if n modulo 3 is 0:
+            The elves whisper "Fizz".
+        Otherwise if n modulo 5 is 0:
+            The elves whisper "Buzz".
+        Otherwise:
+            The elves whisper n.
+    Santa receives a star for the count of n in values where n modulo 3 is 0 or n modulo 5 is 0.
+
+Part two:
+    Santa receives a star for the sum of n for each n in values where n modulo 3 is not 0 and n modulo 5 is not 0.
+```
+
+```input
+1 3 5 7 9 10 15 22 30
+```
+
+```output
+1
+Fizz
+Buzz
+7
+Fizz
+Buzz
+FizzBuzz
+22
+FizzBuzz
+part1: 6
+part2: 30
+```
+
+#### Counting vowels
+
+A recipe counts the vowels in one text: `the characters of text` splits it into letters, and
+`c is in "aeiou"` checks a letter against a string. Part two picks the line with the most vowels
+with `the greatest of rows by …`, where `it` stands for each line in turn.
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+
+To vowels of text:
+    Report the count of c in the characters of text where c is in "aeiou".
+
+Part one:
+    Santa receives a star for the sum of vowels of row for each row in rows.
+
+Part two:
+    Santa receives a star for the greatest of rows by vowels of it.
+```
+
+```input
+jingle bells
+silent night
+frosty the snowman
+```
+
+```output
+part1: 10
+part2: frosty the snowman
+```
+
+#### Reversing words
+
+`the words of row` splits a line on spaces, `reversed` turns the list around and `joined by " "` glues
+it back together. The parentheses matter: `the X of` takes the smallest value after it, so without
+them `reversed` would apply to `row` itself, before `the words of` could split it.
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    For each row in rows:
+        The elves whisper (the words of row) reversed joined by " ".
+    Santa receives a star for the sum of the size of the words of row for each row in rows.
+
+Part two:
+    Let backwards be (the characters of the first of rows) reversed joined by "".
+    Santa receives a star for backwards.
+```
+
+```input
+deck the halls
+with boughs of holly
+```
+
+```output
+halls the deck
+holly of boughs with
+part1: 7
+part2: sllah eht kced
+```
+
+#### Palindromes
+
+A line is a palindrome when it reads the same backwards. The recipe `mirrored of` reverses a text;
+part one compares each line with its mirror, part two first drops the spaces with
+`with " " replaced by ""`, so whole sentences count too.
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+
+To mirrored of text:
+    Report (the characters of text) reversed joined by "".
+
+Part one:
+    Santa receives a star for the count of row in rows where row is mirrored of row.
+
+Part two:
+    Let found be 0.
+    For each row in rows:
+        Let letters be row with " " replaced by "".
+        If letters is mirrored of letters:
+            The elves whisper row.
+            Increase found.
+    Santa receives a star for found.
+```
+
+```input
+level
+snow
+step on no pets
+racecar
+never odd or even
+santa
+```
+
+```output
+part1: 3
+level
+step on no pets
+racecar
+never odd or even
+part2: 4
+```
+
+#### Word frequency
+
+A tally counts things: `Count word in seen.` adds one for each word, in shared setup, so both parts
+can use it. `the 2 most common in seen` gives the top words with their counts, and `seen at word`
+reads one count. Words that never appeared count 0, like Python's `Counter`.
+
+```gingerbread
+The elves unwrapped the gifts as text called story.
+A tally called seen.
+For each word in the words of story:
+    Count word in seen.
+
+Part one:
+    Santa receives a star for the 2 most common in seen.
+
+Part two:
+    Santa receives a star for the count of word in seen where seen at word is 1.
+```
+
+```input
+the elves wrap the gifts
+and the reindeer eat the hay
+and santa eats the cookies
+```
+
+```output
+part1: [('the', 5), ('and', 2)]
+part2: 9
+```
+
+#### A shopping list
+
+Each line of the receipt says what was bought, how many and the price in cents. `Read row as …`
+takes the line apart with a pattern, and its captures that are whole numbers become numbers. A ledger
+with default 0 adds up the amount per item; part two lists it and picks the item bought most.
+
+```gingerbread
+The elves unwrapped the gifts as lines called receipt.
+A ledger called basket with default 0.
+Let spent be 0.
+For each row in receipt:
+    Read row as "{item}: {amount} at {price}".
+    Increase basket at item by amount.
+    Increase spent by amount times price.
+
+Part one:
+    Santa receives a star for spent.
+
+Part two:
+    For each item and amount in basket:
+        The elves whisper item, amount.
+    Santa receives a star for the greatest of the keys of basket by basket at it.
+```
+
+```input
+milk: 2 at 99
+bread: 1 at 250
+apples: 6 at 30
+milk: 1 at 99
+```
+
+```output
+part1: 727
+milk 3
+bread 1
+apples 6
+part2: apples
+```
+
+#### Primes below N
+
+The recipe `prime of n` tries every divisor up to the square root (`the square root of` rounds down)
+and reports `no` as soon as one divides `n`. `For every n below limit:` counts from 0 up to
+`limit - 1`. Part one collects the primes in a list, part two adds them up.
+
+```gingerbread
+The elves unwrapped the gifts as numbers called puzzle.
+Let limit be the first of puzzle.
+
+To prime of n:
+    If n is less than 2:
+        Report no.
+    For every d from 2 to the square root of n:
+        If n modulo d is 0:
+            Report no.
+    Report yes.
+
+Part one:
+    A list called primes.
+    For every n below limit:
+        If prime of n:
+            Put n into primes.
+    The elves whisper primes.
+    Santa receives a star for the size of primes.
+
+Part two:
+    Let amount be 0.
+    For every n below limit:
+        If prime of n:
+            Increase amount by n.
+    Santa receives a star for amount.
+```
+
+```input
+50
+```
+
+```output
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+part1: 15
+part2: 328
+```
+
+#### Fibonacci, remembering
+
+The textbook recursion calls itself twice per number, which takes forever for large `n`.
+`, remembering` makes the recipe remember each answer, so `fib of 200` is instant. Note the
+parentheses around the first call: [the last value of a call](#watch-out-the-last-value-of-a-call)
+would otherwise swallow the `plus`.
+
+```gingerbread
+The elves unwrapped the gifts as numbers called wanted.
+
+To fib of n, remembering:
+    If n is less than 2:
+        Report n.
+    Report (fib of n minus 1) plus fib of n minus 2.
+
+Part one:
+    Santa receives a star for the list of fib of n for each n in wanted.
+
+Part two:
+    Santa receives a star for fib of 200.
+```
+
+```input
+1 2 10 30
+```
+
+```output
+part1: [1, 1, 55, 832040]
+part2: 280571172992510140037611932413038677189525
+```
+
+#### Hot potato with a chimney
+
+The elves stand in a circle and pass a hot potato; after a fixed number of passes, whoever holds it
+leaves. A chimney is the circle: `Take` from the front and `Put` at the back passes the potato on.
+The recipe takes the names and the number of passes, so both parts share it.
+
+```gingerbread
+The elves unwrapped the gifts as lines called names.
+
+To winner of players and passes:
+    Let circle be players as a chimney.
+    While the size of circle is more than 1:
+        Repeat passes times:
+            Take holder from circle.
+            Put holder into circle.
+        Take loser from circle.
+        The elves whisper loser, "is out".
+    Take champion from circle.
+    Report champion.
+
+Part one:
+    Santa receives a star for winner of names and 2.
+
+Part two:
+    Santa receives a star for winner of names and 7.
+```
+
+```input
+Alabaster
+Bushy
+Pepper
+Shinny
+Sugarplum
+Wunorse
+```
+
+```output
+Pepper is out
+Wunorse is out
+Shinny is out
+Bushy is out
+Sugarplum is out
+part1: Alabaster
+Bushy is out
+Sugarplum is out
+Shinny is out
+Alabaster is out
+Wunorse is out
+part2: Pepper
+```
+
+#### Balanced brackets with a sack
+
+Openers go into a sack; each closer must match the opener on top, which `the top of waiting` shows
+and `Take` removes. A ledger maps each closer to its opener. The recipe reports one of three
+verdicts, and part two counts them all with `… as a tally`.
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+Let partner be [(")", "("), ("]", "["), ("}", "{"), (">", "<")] as a ledger.
+
+To verdict on text:
+    A sack called waiting.
+    For each c in the characters of text:
+        If c is not in partner:
+            Put c into waiting.
+        Otherwise if waiting is empty or the top of waiting is not partner at c:
+            Report "broken".
+        Otherwise:
+            Take opener from waiting.
+    If waiting is empty:
+        Report "balanced".
+    Report "unfinished".
+
+Part one:
+    Santa receives a star for the count of row in rows where verdict on row is "balanced".
+
+Part two:
+    Let verdicts be (the list of verdict on row for each row in rows) as a tally.
+    Santa receives a star for verdicts at "unfinished".
+```
+
+```input
+([]{<>})
+(]
+{[()()]}
+((
+<{}>[]
+)(
+```
+
+```output
+part1: 3
+part2: 1
+```
+
+#### A maze, with the short form of Search
+
+`the place where maze shows "S"` finds the start, and one sentence finds the length of the shortest
+way to `E`, stepping only up, down, left and right and never onto `#`. Part two uses the full
+`Search` block for a flood fill: `every reachable state` gives every open place you can reach (see
+[Searching](#searching)).
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called maze.
+Let start be the place where maze shows "S".
+Let goal be the place where maze shows "E".
+
+Part one:
+    The shortest way through maze from start to goal, avoiding "#", is called steps.
+    Santa receives a star for steps.
+
+Part two:
+    Search maze for every reachable state, called reached:
+        Starting from start.
+        Avoiding "#".
+    Santa receives a star for the size of reached.
+```
+
+```input
+#########
+#S..#...#
+#.#.#.#.#
+#.#...#E#
+#.#####.#
+#...#...#
+#########
+```
+
+```output
+part1: 12
+part2: 23
+```
+
+### Past Advent of Code puzzles
+
+Each puzzle is described in a sentence or two; read the full story on adventofcode.com. The input is
+the puzzle's own example, and the answers are the puzzle's answers for it. Where the puzzle gives
+none (such as 2024 day 11 after 75 blinks), the answer comes from a separate Python solution. More
+puzzles are solved elsewhere in this manual: 2025 day 1 in [the tour](#a-10-minute-tour), 2025 day 5
+under [spans](#spans-inclusive-ranges), 2025 day 4 and 2024 day 6 under [floorplans](#floorplans),
+and 2025 day 11 under [recipes](#remembering) and [searching](#every-way).
+
+#### 2024 day 1: Historian Hysteria
+
+Two columns of numbers: part one pairs the smallest left number with the smallest right one, the
+second smallest with the second smallest, and so on, and adds up the gaps. Part two multiplies each
+left number by how often it appears on the right. It shows `number lines`, `sorted`, `paired with`
+and a tally. `(rights sorted)` needs its parentheses: postfix forms apply left to right, so without
+them `sorted` would sort the pairs.
+
+```gingerbread
+This is the tale of day 1, 2024.
+The elves unwrapped the gifts as number lines called pairs.
+Let lefts be the list of p at 0 for each p in pairs.
+Let rights be the list of p at 1 for each p in pairs.
+
+Part one:
+    Let matched be lefts sorted paired with (rights sorted).
+    Santa receives a star for the sum of the absolute of (a minus b) for each a and b in matched.
+
+Part two:
+    Let often be rights as a tally.
+    Santa receives a star for the sum of a times often at a for each a in lefts.
+```
+
+```input
+3   4
+4   3
+2   5
+1   3
+3   9
+3   3
+```
+
+```output
+part1: 11
+part2: 31
+```
+
+#### 2023 day 6: Wait For It
+
+In each boat race, holding the button longer makes the boat faster but leaves less time to move.
+Count the hold times that beat the record, and multiply the counts; in part two the digits of each
+line form one long race. A recipe with two values (`for time and record`) does the counting, and
+`joined by ""` with `the number in` glues the digits together.
+
+```gingerbread
+This is the tale of day 6, 2023.
+The elves unwrapped the gifts as number lines called sheet.
+Let durations be the first of sheet.
+Let records be the last of sheet.
+
+To winning holds for time and record:
+    Let wins be 0.
+    For every hold from 0 to time:
+        If hold times (time minus hold) is more than record:
+            Increase wins.
+    Report wins.
+
+Part one:
+    Santa receives a star for the product of winning holds for t and r
+            for each t and r in durations paired with records.
+
+Part two:
+    Let time be the number in durations joined by "".
+    Let record be the number in records joined by "".
+    Santa receives a star for winning holds for time and record.
+```
+
+```input
+Time:      7  15   30
+Distance:  9  40  200
+```
+
+```output
+part1: 288
+part2: 71503
+```
+
+#### 2024 day 3: Mull It Over
+
+Corrupted memory hides `mul(a,b)` instructions; add up their products. In part two `don't()` turns
+them off until the next `do()`. This uses the puzzle's second example, which has both; part one on
+it still gives 161. Splitting by `"do()"` gives the stretches that start enabled, and the part of
+each before any `"don't()"` is what counts. [Scanning](#scanning-for-each-match-of-and-every-match-of)
+finds the instructions.
+
+```gingerbread
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as text called memory.
+
+To products of text:
+    Let pairs be every match of "mul({a},{b})" in text.
+    Report the sum of a times b for each a and b in pairs.
+
+Part one:
+    Santa receives a star for products of memory.
+
+Part two:
+    Let enabled be 0.
+    For each piece in memory split by "do()":
+        Let active be the first of (piece split by "don't()").
+        Increase enabled by products of active.
+    Santa receives a star for enabled.
+```
+
+```input
+xmul(2,4)&mul[3,7]!^don't()_mul(5,5)+mul(32,64](mul(11,8)undo()?mul(8,5))
+```
+
+```output
+part1: 161
+part2: 48
+```
+
+#### 2023 day 2: Cube Conundrum
+
+Each game lists handfuls of red, green and blue cubes taken from a bag. Part one adds up the IDs of
+the games that fit a bag of 12 red, 13 green and 14 blue cubes. Part two finds the fewest cubes of
+each colour that each game needs, and adds up their products. `Unpack … split by` removes the game label, `with … replaced
+by` turns the handfuls into one list, and `Read … as` reads each `amount colour` pair into a ledger.
+
+```gingerbread
+This is the tale of day 2, 2023.
+The elves unwrapped the gifts as lines called games.
+
+To fewest cubes for game:
+    Unpack game split by ": " into label and draws.
+    A ledger called most with default 0.
+    For each handful in (draws with ";" replaced by ",") split by ", ":
+        Read handful as "{amount} {colour}".
+        If amount is more than most at colour:
+            most at colour is now amount.
+    Report most.
+
+Part one:
+    Let possible be 0.
+    For each game in games:
+        Let most be fewest cubes for game.
+        If most at "red" is at most 12 and most at "green" is at most 13 and most at "blue" is at most 14:
+            Increase possible by the number in game.
+    Santa receives a star for possible.
+
+Part two:
+    Let answer be 0.
+    For each game in games:
+        Let most be fewest cubes for game.
+        Increase answer by most at "red" times most at "green" times most at "blue".
+    Santa receives a star for answer.
+```
+
+```input
+Game 1: 3 blue, 4 red; 1 red, 2 green, 6 blue; 2 green
+Game 2: 1 blue, 2 green; 3 green, 4 blue, 1 red; 1 green, 1 blue
+Game 3: 8 green, 6 blue, 20 red; 5 blue, 4 red, 13 green; 5 green, 1 red
+Game 4: 1 green, 3 red, 6 blue; 3 green, 6 red; 3 green, 15 blue, 14 red
+Game 5: 6 red, 1 blue, 3 green; 2 blue, 1 red, 2 green
+```
+
+```output
+part1: 8
+part2: 2286
+```
+
+#### 2023 day 4: Scratchcards
+
+Each card has winning numbers and the numbers you have. Part one scores 1, 2, 4, … points by the
+number of matches; in part two every match wins a copy of a following card, and copies win too.
+`{_}` skips the card label, a stocking makes the matching quick, and `For each card at i` gives the
+position, so copies can go into a list.
+
+```gingerbread
+This is the tale of day 4, 2023.
+The elves unwrapped the gifts as lines called cards.
+
+To winners on card:
+    Read card as "{_}: {winning} | {mine}".
+    Let wanted be (the numbers in winning) as a stocking.
+    Report the count of n in the numbers in mine where n is in wanted.
+
+Part one:
+    Let points be 0.
+    For each card in cards:
+        Let hits be winners on card.
+        If hits is more than 0:
+            Increase points by 2 to the power of (hits minus 1).
+    Santa receives a star for points.
+
+Part two:
+    Let copies be the list of 1 for each card in cards.
+    For each card at i in cards:
+        For every j from i plus 1 to i plus winners on card:
+            Increase copies at j by copies at i.
+    Santa receives a star for the sum of copies.
+```
+
+```input
+Card 1: 41 48 83 86 17 | 83 86  6 31 17  9 48 53
+Card 2: 13 32 20 16 61 | 61 30 68 82 17 32 24 19
+Card 3:  1 21 53 59 44 | 69 82 63 72 16 21 14  1
+Card 4: 41 92 73 84 69 | 59 84 76 51 58  5 54 83
+Card 5: 87 83 26 28 32 | 88 30 70 12 93 22 82 36
+Card 6: 31 18 13 56 72 | 74 77 10 23 35 67 36 11
+```
+
+```output
+part1: 13
+part2: 30
+```
+
+#### 2024 day 2: Red-Nosed Reports
+
+A report is safe when its levels only rise or only fall, by 1 to 3 at each step. Part two forgives
+one bad level. `the windows of 2 in levels` gives neighbouring pairs, `every … where … is between`
+checks all the steps, and `levels without item i` drops one level.
+
+```gingerbread
+This is the tale of day 2, 2024.
+The elves unwrapped the gifts as number lines called reports.
+
+To safe of levels:
+    Let steps be the list of b minus a for each a and b in the windows of 2 in levels.
+    Let rising be every s in steps where s is between 1 and 3.
+    Let falling be every s in steps where s is between -3 and -1.
+    Report rising or falling.
+
+To almost safe of levels:
+    For every i below the size of levels:
+        If safe of levels without item i:
+            Report yes.
+    Report no.
+
+Part one:
+    Santa receives a star for the count of r in reports where safe of r.
+
+Part two:
+    Santa receives a star for the count of r in reports where almost safe of r.
+```
+
+```input
+7 6 4 2 1
+1 2 7 8 9
+9 7 6 2 1
+1 3 2 4 5
+8 6 4 4 1
+1 3 6 7 9
+```
+
+```output
+part1: 2
+part2: 4
+```
+
+#### 2023 day 9: Mirage Maintenance
+
+Predict the next value of a sequence by taking differences until they are all zero, then adding back
+up. A recipe that calls itself says exactly that. Part two predicts the value before the first, which
+is the next value of the reversed sequence.
+
+```gingerbread
+This is the tale of day 9, 2023.
+The elves unwrapped the gifts as number lines called histories.
+
+To next value of history:
+    If every x in history where x is 0:
+        Report 0.
+    Let steps be the list of b minus a for each a and b in the windows of 2 in history.
+    Report the last of history plus next value of steps.
+
+Part one:
+    Santa receives a star for the sum of next value of h for each h in histories.
+
+Part two:
+    Santa receives a star for the sum of next value of h reversed for each h in histories.
+```
+
+```input
+0 3 6 9 12 15
+1 3 6 10 15 21
+10 13 16 21 30 45
+```
+
+```output
+part1: 114
+part2: 2
+```
+
+#### 2025 day 3: Lobby
+
+Each line is a bank of batteries, one digit each. Turn on exactly 2 (part one) or 12 (part two),
+keeping their order, so that their digits make the largest number. The greedy choice picks the
+largest digit that still leaves enough batteries to its right. It shows `the digits of`, `items … to
+… of`, `the position of … in` on a list, and a `down to` loop.
+
+```gingerbread
+This is the tale of day 3, 2025.
+The elves unwrapped the gifts as lines called banks.
+
+To joltage of bank and picks:
+    Let digits be the digits of bank.
+    Let best be 0.
+    Let start be 0.
+    For every still from picks minus 1 down to 0:
+        Note: leave enough batteries to the right for the picks still to come.
+        Let window be items start to the size of digits minus 1 minus still of digits.
+        Let pick be the greatest of window.
+        Increase start by the position of pick in window plus 1.
+        best is now best times 10 plus pick.
+    Report best.
+
+Part one:
+    Santa receives a star for the sum of joltage of bank and 2 for each bank in banks.
+
+Part two:
+    Santa receives a star for the sum of joltage of bank and 12 for each bank in banks.
+```
+
+```input
+987654321111111
+811111111111119
+234234234234278
+818181911112111
+```
+
+```output
+part1: 357
+part2: 3121910778619
+```
+
+#### 2025 day 7: Laboratories
+
+A beam starts at `S` and falls down; each splitter `^` sends it on to the left and to the right. Part
+one counts the splits, with a stocking of beam columns per row. Part two counts the timelines: a
+tally adds up how many ways reach each column, and `the total of` sums them.
+
+```gingerbread
+This is the tale of day 7, 2025.
+The elves unwrapped the gifts as lines called rows.
+Let start be the position of "S" in the first of rows.
+
+Part one:
+    A stocking called beams holds start.
+    0 is called splits.
+    For each row in rows:
+        A stocking called next-beams.
+        For each beam in beams:
+            If row at beam is "^":
+                Increase splits.
+                Put beam minus 1 into next-beams.
+                Put beam plus 1 into next-beams.
+            Otherwise:
+                Put beam into next-beams.
+        beams is now next-beams.
+    Santa receives a star for splits.
+
+Part two:
+    A tally called timelines holds start.
+    For each row in rows:
+        A tally called next-timelines.
+        For each beam and ways in timelines:
+            If row at beam is "^":
+                Add ways to beam minus 1 in next-timelines.
+                Add ways to beam plus 1 in next-timelines.
+            Otherwise:
+                Add ways to beam in next-timelines.
+        timelines is now next-timelines.
+    Santa receives a star for the total of timelines.
+```
+
+```input
+.......S.......
+...............
+.......^.......
+...............
+......^.^......
+...............
+.....^.^.^.....
+...............
+....^.^...^....
+...............
+...^.^...^.^...
+...............
+..^...^.....^..
+...............
+.^.^.^.^.^...^.
+...............
+```
+
+```output
+part1: 21
+part2: 40
+```
+
+#### 2023 day 8: Haunted Wasteland
+
+Follow left/right turns, over and over, through a network of nodes, and count the steps from `AAA`
+to `ZZZ`. In part two a ghost starts on every node ending in `A`; the puzzle's inputs are built so
+that the answer is the `lcm` of each ghost's count. This example has only one start, so both parts
+give the same answer. It shows `blocks`, `Read … as` into a ledger of pairs, and `Until`.
+
+```gingerbread
+This is the tale of day 8, 2023.
+The elves unwrapped the gifts as blocks called notes.
+Let turns be the first of notes at 0.
+A ledger called network.
+For each row in notes at 1:
+    Read row as "{here} = ({lhs}, {rhs})".
+    network at here is now (lhs, rhs).
+
+To steps from start and goal:
+    Let place be start.
+    Let taken be 0.
+    Until place ends with goal:
+        Let turn be turns at (taken modulo the size of turns).
+        place is now network at place at (0 if turn is "L", otherwise 1).
+        Increase taken.
+    Report taken.
+
+Part one:
+    Santa receives a star for steps from "AAA" and "ZZZ".
+
+Part two:
+    Let starts be the list of k for each k in the keys of network where k ends with "A".
+    Santa receives a star for the lcm of the list of steps from s and "Z" for each s in starts.
+```
+
+```input
+LLR
+
+AAA = (BBB, BBB)
+BBB = (AAA, ZZZ)
+ZZZ = (ZZZ, ZZZ)
+```
+
+```output
+part1: 6
+part2: 6
+```
+
+#### 2023 day 7: Camel Cards
+
+Rank poker-like hands, first by their kind (five of a kind, four of a kind, …) and then card by card,
+and add up each bid times its rank. In part two `J` is a joker that copies the most common card. A
+tally of the cards, with its counts sorted, says the kind, and `sorted by` with a recipe orders the
+hands: Python compares the `(shape, ranks)` pairs item by item.
+
+```gingerbread
+This is the tale of day 7, 2023.
+The elves unwrapped the gifts as lines called rows.
+Let plays be the list of the words of row for each row in rows.
+
+To strength of hand:
+    Let shape be (the values of (hand as a tally)) sorted descending.
+    Let ranks be the list of the position of c in "23456789TJQKA"
+            for each c in the characters of hand.
+    Report (shape, ranks).
+
+To joker strength of hand:
+    Note: a joker joins whichever card the hand already has most of.
+    Let cards be hand as a tally.
+    Let jokers be cards at "J".
+    Remove "J" from cards.
+    Let shape be (the values of cards) sorted descending.
+    If shape is empty:
+        shape is now [jokers].
+    Otherwise:
+        Increase shape at 0 by jokers.
+    Let ranks be the list of the position of c in "J23456789TQKA"
+            for each c in the characters of hand.
+    Report (shape, ranks).
+
+To winnings of ranked:
+    Let won be 0.
+    For each play at i in ranked:
+        Unpack play into hand and bid.
+        Increase won by (i plus 1) times the number in bid.
+    Report won.
+
+Part one:
+    Santa receives a star for winnings of plays sorted by strength of the first of it.
+
+Part two:
+    Santa receives a star for winnings of plays sorted by joker strength of the first of it.
+```
+
+```input
+32T3K 765
+T55J5 684
+KK677 28
+KTJJT 220
+QQQJA 483
+```
+
+```output
+part1: 6440
+part2: 5905
+```
+
+#### 2025 day 6: Trash Compactor
+
+A worksheet holds math problems side by side, with `+` or `*` at the bottom. Part one reads the
+numbers in rows; part two reads each column of characters from top to bottom as one number, going
+from the right. Lines differ in length, so the column uses a conditional value: `row at col if col is
+less than the size of row, otherwise " "`.
+
+```gingerbread
+This is the tale of day 6, 2025.
+The elves unwrapped the gifts as lines called sheet.
+Let number-rows be the size of sheet minus 1.
+Let signs be the words of the last of sheet.
+
+To solve with sign and values:
+    If sign is "+":
+        Report the sum of values.
+    Report the product of values.
+
+Part one:
+    Let table be the list of the numbers in row for each row in the first number-rows of sheet.
+    Let answer be 0.
+    For each sign at i in signs:
+        Increase answer by solve with sign and the list of row at i for each row in table.
+    Santa receives a star for answer.
+
+Part two:
+    Note: read the sheet column by column, from the right.
+    Let width be the greatest of the size of row for each row in sheet.
+    Let answer be 0.
+    A list called waiting.
+    For every col from width minus 1 down to 0:
+        Let column be the list of (row at col if col is less than the size of row, otherwise " ")
+                for each row in sheet.
+        Let digits be ((the first number-rows of column) joined by "") trimmed.
+        If digits is "":
+            Skip.
+        Put the number in digits into waiting.
+        If the last of column is not " ":
+            Increase answer by solve with the last of column and waiting.
+            waiting is now [].
+    Santa receives a star for answer.
+```
+
+```input
+123 328  51 64 
+ 45 64  387 23 
+  6 98  215 314
+*   +   *   +  
+```
+
+```output
+part1: 4277556
+part2: 3263827
+```
+
+#### 2023 day 5: If You Give A Seed A Fertilizer
+
+An almanac of maps moves each seed number through soil, fertilizer and so on, to a location; each map
+line shifts one range of numbers. Part one finds the lowest location of the seeds. In part two the
+seeds come as ranges, so this solution walks backwards from location 0 up until it lands in a seed
+range. That is quick for the example, but slow on a real input. It shows `read as number lines`
+for a block, spans with `is within`, and `reversed`.
+
+```gingerbread
+This is the tale of day 5, 2023.
+The elves unwrapped the gifts as blocks called almanac.
+Let seeds be the numbers in the first of the first of almanac.
+Let maps be the list of (the rest of block) read as number lines
+        for each block in the rest of almanac.
+
+To location of seed:
+    Let x be seed.
+    For each rules in maps:
+        For each rule in rules:
+            Unpack rule into target, source and reach.
+            If x is within the span from source to (source plus reach minus 1):
+                x is now x minus source plus target.
+                Stop.
+    Report x.
+
+To origin of spot:
+    Note: the same walk backwards, from a location to the seed it came from.
+    Let x be spot.
+    For each rules in maps reversed:
+        For each rule in rules:
+            Unpack rule into target, source and reach.
+            If x is within the span from target to (target plus reach minus 1):
+                x is now x minus target plus source.
+                Stop.
+    Report x.
+
+Part one:
+    Santa receives a star for the least of location of s for each s in seeds.
+
+Part two:
+    A list called ranges.
+    For every i below the size of seeds divided by 2:
+        Let lo be seeds at (2 times i).
+        Put the span from lo to (lo plus seeds at (2 times i plus 1) minus 1) into ranges.
+    Let lowest be 0.
+    Repeat forever:
+        Let seed be origin of lowest.
+        If any r in ranges where seed is within r:
+            Stop.
+        Increase lowest.
+    Santa receives a star for lowest.
+```
+
+```input
+seeds: 79 14 55 13
+
+seed-to-soil map:
+50 98 2
+52 50 48
+
+soil-to-fertilizer map:
+0 15 37
+37 52 2
+39 0 15
+
+fertilizer-to-water map:
+49 53 8
+0 11 42
+42 0 7
+57 7 4
+
+water-to-light map:
+88 18 7
+18 25 70
+
+light-to-temperature map:
+45 77 23
+81 45 19
+68 64 13
+
+temperature-to-humidity map:
+0 69 1
+1 0 69
+
+humidity-to-location map:
+60 56 37
+56 93 4
+```
+
+```output
+part1: 35
+part2: 46
+```
+
+#### 2024 day 11: Plutonian Pebbles
+
+At each blink a stone marked 0 becomes 1, a stone with an even number of digits splits in two, and
+any other is multiplied by 2024. Count the stones after 25 and after 75 blinks. Stones never affect
+each other, so a remembering recipe counts what one stone becomes, and the 75 blinks finish at once.
+`the first half of label` takes the first `half` characters of the number's text.
+
+```gingerbread
+This is the tale of day 11, 2024.
+The elves unwrapped the gifts as numbers called stones.
+
+To pebbles from stone and blinks, remembering:
+    If blinks is 0:
+        Report 1.
+    If stone is 0:
+        Report pebbles from 1 and blinks minus 1.
+    Let label be the text of stone.
+    Let half be the size of label divided by 2.
+    If the size of label modulo 2 is 0:
+        Let head be pebbles from the number in the first half of label and blinks minus 1.
+        Let tail be pebbles from the number in the last half of label and blinks minus 1.
+        Report head plus tail.
+    Report pebbles from stone times 2024 and blinks minus 1.
+
+Part one:
+    Santa receives a star for the sum of pebbles from s and 25 for each s in stones.
+
+Part two:
+    Santa receives a star for the sum of pebbles from s and 75 for each s in stones.
+```
+
+```input
+125 17
+```
+
+```output
+part1: 55312
+part2: 65601038650482
+```
+
+#### 2023 day 17: Clumsy Crucible
+
+The [cheapest way](#the-cheapest-way) search from the Searching chapter, now with part two: an ultra
+crucible must go at least 4 blocks straight before it turns or stops, and at most 10. The search sits
+in a recipe whose values are the shortest and longest run, so one search serves both parts.
+
+```gingerbread
+This is the tale of day 17, 2023.
+The elves unwrapped the gifts as a floorplan called city.
+
+To heat loss on grid as a floorplan, shortest and longest:
+    Search grid for the cheapest way, called heat:
+        A state is a place, a heading and a run.
+        Starting from the top-left of grid, east, 0.
+        Starting from the top-left of grid, south, 0.
+        The next states are:
+            If run is at least shortest:
+                For each turn in (heading turned left, heading turned right):
+                    Go to place moved turn, turn, 1.
+            If run is less than longest:
+                Go to place moved heading, heading, run plus 1.
+        Every step costs the digit of grid at place.
+        Only where place is inside grid.
+        Stop when place is the bottom-right of grid and run is at least shortest.
+    Report heat.
+
+Part one:
+    Santa receives a star for heat loss on city, 1 and 3.
+
+Part two:
+    Santa receives a star for heat loss on city, 4 and 10.
+```
+
+```input
+2413432311323
+3215453535623
+3255245654254
+3446585845452
+4546657867536
+1438598798454
+4457876987766
+3637877979653
+4654967986887
+4564679986453
+1224686865563
+2546548887735
+4322674655533
+```
+
+```output
+part1: 102
+part2: 94
+```
+
 ## How a program is built
 
 A program is a **tale**: an optional header, the unwrapping of the input, shared setup, then
@@ -447,6 +1661,8 @@ Unpack (4, 5) into lo and hi.
 `Unpack` takes a list or tuple with exactly as many items as names: `Unpack the words of line into
 a, b and c.`
 
+Worked examples: [a shopping list](#a-shopping-list) and [2025 day 3](#2025-day-3-lobby).
+
 ### Maths
 
 ```gingerbread
@@ -494,6 +1710,9 @@ Let far be the distance from (1, 2) to (4, -2).
   and the other postfix forms. Use parentheses when in doubt.
 * `the distance from P to Q` is the Manhattan distance between two places.
 
+Worked examples: [sum and average](#sum-and-average), [primes below N](#primes-below-n) and [2023
+day 6](#2023-day-6-wait-for-it).
+
 ### Conditions
 
 ```gingerbread
@@ -524,6 +1743,8 @@ Let mid be a is between 1 and 5.
 
 * `is` means `==` inside a condition. The symbols `== != < > <= >=` work too.
 * `is between A and B` includes both ends.
+
+Worked examples: [FizzBuzz](#fizzbuzz) and [palindromes](#palindromes).
 
 ### Loops
 
@@ -576,6 +1797,9 @@ Repeat forever:
 * Pairs, groups, orders, choices, windows, `Repeat until NAME stops changing:` and cycle skipping
   come in M4.
 
+Worked examples: [primes below N](#primes-below-n), [2023 day 4](#2023-day-4-scratchcards) and [2025
+day 6](#2025-day-6-trash-compactor).
+
 ### Lists
 
 ```gingerbread
@@ -598,6 +1822,8 @@ Let zs be [5, 6, 7].
 | `rows as a list` | `list(rows)` |
 
 Reading from lists is under [Values from collections](#values-from-collections).
+
+Worked examples: [primes below N](#primes-below-n) and [2023 day 4](#2023-day-4-scratchcards).
 
 ### Stockings (sets)
 
@@ -624,6 +1850,8 @@ Let found be 3 is in odds.
 | `odds joined with small` | `odds \| small` |
 | `odds without small` | `odds - small` |
 | `3 is in odds` | `3 in odds` |
+
+Worked examples: [2023 day 4](#2023-day-4-scratchcards) and [2025 day 7](#2025-day-7-laboratories).
 
 ### Ledgers (dictionaries)
 
@@ -654,6 +1882,9 @@ For each k and v in copied:
 | `the keys of copied` | `list(copied)` |
 | `the values of copied` | `list(copied.values())` |
 | `For each k and v in copied:` | `for k, v in copied.items():` |
+
+Worked examples: [a shopping list](#a-shopping-list), [2023 day 2](#2023-day-2-cube-conundrum) and
+[2023 day 8](#2023-day-8-haunted-wasteland).
 
 ### Tallies (counters)
 
@@ -692,6 +1923,8 @@ For each c and n in letters:
 * Sacks (stacks), chimneys (queues), workshops (priority queues) and spans follow below. Garlands,
   families (union-find) and maps of roads come in M4.
 
+Worked examples: [word frequency](#word-frequency), [2024 day 1](#2024-day-1-historian-hysteria),
+[2023 day 7](#2023-day-7-camel-cards) and [2025 day 7](#2025-day-7-laboratories).
 
 ### Front and back
 
@@ -728,6 +1961,8 @@ Let pile be [4, 5] as a sack.
 * `the top of s` reads the item that `Take` would take, without taking it.
 * A sack only grows at the back: `Put X at the front of s.` is an error that suggests a chimney.
 
+Worked examples: [balanced brackets](#balanced-brackets-with-a-sack).
+
 ### Chimneys (queues)
 
 A chimney is a queue with two open ends: things go in at the back and come out at the front. In
@@ -752,6 +1987,8 @@ Let line-up be [4, 5] as a chimney.
 | `Take x from q.` | `x = q.popleft()` |
 | `Take y from the back of q.` | `y = q.pop()` |
 | `[4, 5] as a chimney` | `deque([4, 5])` |
+
+Worked examples: [hot potato](#hot-potato-with-a-chimney).
 
 ### Workshops (priority queues)
 
@@ -906,6 +2143,8 @@ part2: 14
 The ranges are split by `"-"` first because `the numbers in "3-5"` would read `-5` as a negative
 number.
 
+Worked examples: [2023 day 5](#2023-day-5-if-you-give-a-seed-a-fertilizer).
+
 ### Values from collections
 
 ```gingerbread
@@ -962,6 +2201,9 @@ Let z be a deep copy of [xs, xs].
   `len(xs) + 1`, but `the first of rows trimmed` trims the list before taking the first. Write
   `(the first of rows) trimmed` for the first line, trimmed.
 
+Worked examples: [2024 day 2](#2024-day-2-red-nosed-reports), [2025 day 3](#2025-day-3-lobby) and
+[2023 day 9](#2023-day-9-mirage-maintenance).
+
 ### Aggregates and generators
 
 ```gingerbread
@@ -998,6 +2240,9 @@ Let q be the sum of (x for each x in xs where x is less than 4).
 
 A generator has one shape: `the sum|product|least|greatest|list|set of EXPR for each X in XS
 [where COND]`. Anywhere else it needs parentheses.
+
+Worked examples: [sum and average](#sum-and-average), [2024 day 1](#2024-day-1-historian-hysteria)
+and [2023 day 6](#2023-day-6-wait-for-it).
 
 ### Strings
 
@@ -1042,6 +2287,9 @@ For lines with structure, such as `Alice: 3-7` or `mul(2,4)`, use a pattern: `If
 "{a}-{b}":`, `Read s as "…".` and `every match of "mul({a},{b})" in s`. See
 [Reading messy input](#reading-messy-input).
 
+Worked examples: [counting vowels](#counting-vowels), [reversing words](#reversing-words) and
+[palindromes](#palindromes).
+
 ### Output
 
 ```gingerbread
@@ -1062,6 +2310,8 @@ Santa receives a star for the size of rows.
 * `Show NAME.` prints a grid (a list of lists) as its rows of characters, and anything else as
   Python would print it.
 * The answer sentence only works inside a part.
+
+Worked examples: [FizzBuzz](#fizzbuzz) and [hot potato](#hot-potato-with-a-chimney).
 
 ## Reading messy input
 
@@ -1343,6 +2593,10 @@ part2: None
 Unpacked pieces stay text: write `the number in x` for a number, or use a pattern, whose captures
 become numbers by themselves.
 
+More worked examples for this chapter: [a shopping list](#a-shopping-list), [2023 day
+2](#2023-day-2-cube-conundrum), [2023 day 4](#2023-day-4-scratchcards), [2023 day
+8](#2023-day-8-haunted-wasteland) and [2024 day 3](#2024-day-3-mull-it-over).
+
 ## Recipes
 
 A **recipe** is a function. Write it at the top level of the file, outside the parts. It may come
@@ -1607,6 +2861,10 @@ Part one passes `3 plus mix of 4 and 5` as the second value:
 Give each call its own `Let` first, as part two does, or put the call in parentheses:
 `(mix of 2 and 3) plus mix of 4 and 5` is `mix(2, 3) + mix(4, 5)`. Only the last call of a line may
 go without them.
+
+More worked examples for this chapter: [Fibonacci](#fibonacci-remembering), [2023 day
+9](#2023-day-9-mirage-maintenance), [2023 day 7](#2023-day-7-camel-cards) and [2024 day
+11](#2024-day-11-plutonian-pebbles).
 
 ## Floorplans
 
@@ -1956,6 +3214,9 @@ part2: None
 
 * To test for "outside", write `If not ahead is inside lab:`. There is no `is not inside` form.
 * `heading turned right` turns a direction, because `heading` is not a floorplan.
+
+More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-search) and [2023 day
+17](#2023-day-17-clumsy-crucible).
 
 ## Searching
 
@@ -2466,6 +3727,9 @@ Part one:
 ```text
 day01.gb line 9: A search cannot change tries, which belongs outside it; read the result after the search
 ```
+
+More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-search) and [2023 day
+17](#2023-day-17-clumsy-crucible).
 
 ## Phrasebook: Python → Gingerbread
 
