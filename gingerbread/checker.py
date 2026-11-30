@@ -22,6 +22,8 @@ from pathlib import PurePath
 
 from gingerbread import ast, helpers
 from gingerbread.errors import GingerbreadError
+from gingerbread.lexer import NUMBER_WORDS
+from gingerbread.parser import RESERVED
 
 UNKNOWN = ast.Kind.UNKNOWN
 
@@ -66,6 +68,13 @@ SEARCH_INTERNALS = (
 #: goal kinds that stop at a goal (BFS, Dijkstra, A*) and those that do not loop to a goal
 GOAL_WAYS = (ast.GoalKind.SHORTEST, ast.GoalKind.CHEAPEST)
 
+#: the emitter's extra match variables for an `If` with several patterns in one `and` chain (`match`
+#: itself is a reserved word); a user name like `match-2` gets a trailing underscore instead
+MATCH_VARIABLE = re.compile(r"match_\d+")
+
+#: what a pattern placeholder must look like: one name, as the lexer reads a word (spec: Strings)
+PLACEHOLDER = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+
 FOLDER_YEAR = re.compile(r"\d{4}")
 FOLDER_DAY = re.compile(r"day(\d{1,2})")
 
@@ -91,7 +100,7 @@ def reserved_names() -> frozenset[str]:
 def python_name(name: str, reserved: frozenset[str] | None = None) -> str:
     """Python identifier for a .gb name or recipe name: hyphens/spaces -> `_`, plus `_` if reserved."""
     py = name.replace("-", "_").replace(" ", "_")
-    if py in (reserved_names() if reserved is None else reserved):
+    if py in (reserved_names() if reserved is None else reserved) or MATCH_VARIABLE.fullmatch(py):
         py += "_"
     return py
 
@@ -199,6 +208,23 @@ def _merge(envs: Iterable[dict[str, ast.Kind]]) -> dict[str, ast.Kind]:
 
 def _pattern_names(names: Iterable[str]) -> list[str]:
     return [name for name in names if name != "_"]
+
+
+def _check_pattern(pattern: str, names: Iterable[str], line: int) -> None:
+    """Every `{…}` of a pattern is `_` or a name that can be used afterwards, and no name repeats."""
+    seen: set[str] = set()
+    for name in names:
+        if name == "_":
+            continue
+        if not PLACEHOLDER.fullmatch(name):
+            hint = "use one lowercase name like {a}, or {_} to match without keeping it"
+            raise _error(line, f'The pattern "{pattern}" has {{{name}}}; {hint}')
+        if name in RESERVED or name in NUMBER_WORDS:
+            reason = f"'{name}' is a reserved word and cannot be a name"
+            raise _error(line, f'{{{name}}} in the pattern "{pattern}": {reason}')
+        if name in seen:
+            raise _error(line, f'The pattern "{pattern}" uses {{{name}}} twice; give each piece its own name')
+        seen.add(name)
 
 
 def _captures(cond: ast.Expr) -> list[str]:
@@ -605,6 +631,7 @@ class _Checker:
 
     def _stmt_ReadAs(self, stmt: ast.ReadAs) -> None:
         self._expr(stmt.source)
+        _check_pattern(stmt.pattern, stmt.names, stmt.line)
         for name in _pattern_names(stmt.names):
             self._assign(name, UNKNOWN, stmt.line)
 
@@ -676,6 +703,7 @@ class _Checker:
         self._loop(stmt, [*stmt.names, *([stmt.index_name] if stmt.index_name else [])])
 
     def _stmt_ForEachMatch(self, stmt: ast.ForEachMatch) -> None:
+        _check_pattern(stmt.pattern, stmt.names, stmt.line)
         self._loop(stmt, _pattern_names(stmt.names))
 
     def _stmt_ForFromTo(self, stmt: ast.ForFromTo | ast.ForBelow | ast.ForGroups | ast.ForOrders) -> None:
@@ -843,6 +871,9 @@ class _Checker:
                     self._expr(expr.cond)
             case ast.Call():
                 self._call(expr)
+            case ast.Matches() | ast.EveryMatch():
+                _check_pattern(expr.pattern, expr.names, expr.line)
+                self._child_exprs(expr)
             case ast.BinOp(op="add", left=ast.Direction()) | ast.BinOp(op="add", right=ast.Direction()):
                 raise _error(expr.line, "Use 'P moved D' to move a place; 'plus' would join the tuples")
             case _:

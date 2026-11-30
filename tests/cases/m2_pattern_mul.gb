@@ -1,0 +1,12 @@
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as text called memory.
+
+Part one:
+    Let answer be 0.
+    For each match of "mul({a},{b})" in memory:
+        Increase answer by a times b.
+    Santa receives a star for answer.
+
+Part two:
+    Let products be the list of a times b for each a and b in every match of "mul({a},{b})" in memory.
+    Santa receives a star for the sum of products.

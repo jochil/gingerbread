@@ -12,6 +12,7 @@ derives either itself. Helpers come from `helpers.REGISTRY`.
 import hashlib
 import keyword
 import re
+import string
 from contextlib import contextmanager
 
 from gingerbread import ast
@@ -154,10 +155,6 @@ def _pystr(value: str) -> str:
 
 MILESTONE = {
     **dict.fromkeys(
-        "ReadAs ForEachMatch Matches EveryMatch".split(),
-        "M2",
-    ),
-    **dict.fromkeys(
         "DirectionCalled Flipped Columns PlaceWhere GridPlaces".split(), "M3"
     ),
     **dict.fromkeys(
@@ -195,6 +192,93 @@ NOT_BINDING = (
 )  # fmt: skip
 
 NUMBERS_RE = 'r"-?\\d+"'
+
+
+# --- string patterns (spec: Usage manual -> Strings; Decisions -> Scanning captures) ---------------------
+
+#: the variable that holds a pattern's match object. `match` is a reserved Gingerbread word, so no user
+#: name can be `match`; an `If` whose `and` chain holds several patterns also uses `match_2`, `match_3`, …,
+#: which the checker's name hygiene keeps free (a user name `match-2` becomes `match_2_`).
+MATCH = "match"
+
+REGEX_SPECIAL = frozenset(".^$*+?{}[]\\|()")
+#: characters escaped inside a `[^…]` class (plus `"`, as everywhere, and a leading `^`); the class
+#: lists its characters in code point order, so `mul({a},{b})` gives `[^(),]`
+CLASS_SPECIAL = frozenset("\\]-[")
+REGEX_WHITESPACE = {"\n": "\\n", "\t": "\\t", "\r": "\\r", "\f": "\\f", "\v": "\\v"}
+
+
+def pattern_pieces(pattern: str) -> list[tuple[str, bool]]:
+    """`pattern` split into (text, is_placeholder) pieces; a placeholder's text is its name.
+
+    Splits exactly like the parser's `_pattern_names`: `{` up to the next `}` is a placeholder (name
+    stripped), and a `{` without a closing `}` is literal text.
+    """
+    pieces: list[tuple[str, bool]] = []
+    i = 0
+    while (start := pattern.find("{", i)) != -1 and (stop := pattern.find("}", start)) != -1:
+        if start > i:
+            pieces.append((pattern[i:start], False))
+        pieces.append((pattern[start + 1 : stop].strip(), True))
+        i = stop + 1
+    if i < len(pattern):
+        pieces.append((pattern[i:], False))
+    return pieces
+
+
+def _regex_char(ch: str, special: frozenset[str]) -> str:
+    """One character of a raw-string regex: escaped only if it is in `special` (or a `"`)."""
+    if ch in REGEX_WHITESPACE:
+        return REGEX_WHITESPACE[ch]
+    if ch in special or ch == '"':
+        return "\\" + ch
+    if not ch.isprintable():
+        return f"\\x{ord(ch):02x}" if ord(ch) < 256 else f"\\u{ord(ch):04x}"
+    return ch
+
+
+def pattern_regex(pattern: str, scanning: bool) -> str:
+    """The regex of a pattern, as the text inside `r"…"`.
+
+    Literal text matches itself (only regex metacharacters are escaped). Whole-string forms use `(.*?)`
+    groups. Scanning forms use `([^…]*?)`, where the class excludes every punctuation and whitespace
+    character of the pattern's literal text, so a capture never runs over into the next match
+    (`mul({a},{b})` -> `mul\\(([^(),]*?),([^(),]*?)\\)`). A placeholder that ends a scanning pattern is
+    greedy (`[^…]*`), since a lazy group there would always capture nothing. `{_}` is the same piece
+    without the group.
+    """
+    pieces = pattern_pieces(pattern)
+    any_char = "."
+    if scanning:
+        literal = "".join(text for text, is_name in pieces if not is_name)
+        excluded = set(ch for ch in literal if ch in string.punctuation or ch.isspace())
+        if excluded:
+            chars = sorted(excluded)
+            first = "\\^" if chars[0] == "^" else _regex_char(chars[0], CLASS_SPECIAL)
+            any_char = "[^" + first + "".join(_regex_char(ch, CLASS_SPECIAL) for ch in chars[1:]) + "]"
+    out = []
+    for k, (text, is_name) in enumerate(pieces):
+        if not is_name:
+            out.append("".join(_regex_char(ch, REGEX_SPECIAL) for ch in text))
+            continue
+        piece = any_char + ("*" if scanning and k == len(pieces) - 1 else "*?")
+        out.append(piece if text == "_" else f"({piece})")
+    return "".join(out)
+
+
+def bound_names(names) -> list[str]:
+    """The names a pattern binds, in order (`_` is matched, not bound)."""
+    return [name for name in names if name != "_"]
+
+
+def _and_chain_matches(cond: ast.Expr, unbound: bool = False) -> list[ast.Matches]:
+    """The Matches of an `If` condition (the condition itself or in its `and` chain) that bind names,
+    or with `unbound` those that bind none. Mirrors the checker's `_captures`."""
+    if isinstance(cond, ast.Matches):
+        return [cond] if bool(bound_names(cond.names)) != unbound else []
+    if isinstance(cond, ast.BinOp) and cond.op == "and":
+        return _and_chain_matches(cond.left, unbound) + _and_chain_matches(cond.right, unbound)
+    return []
 
 
 def _not_yet(node: ast.Node, what: str | None = None) -> GingerbreadError:
@@ -248,6 +332,7 @@ class _Emitter:
         self.hashable_cache: dict[str, frozenset[str]] = {}
         self.w = _Writer()
         self.go_to_fields: list[int] = []  # number of fields of each search whose next states are being written
+        self.match_vars: dict[int, str] = {}  # id of a Matches in the `If` condition being written -> variable
 
     # --- file shape ---
 
@@ -541,11 +626,31 @@ class _Emitter:
     # control flow
 
     def stmt_If(self, node: ast.If) -> None:
+        """`if`/`elif`/`else`. A branch whose condition is `E matches "PAT"` (alone or in an `and` chain)
+        binds the pattern's names at the top of its block, from the match object (spec: Strings).
+
+        The first branch with a lone pattern condition reads `match = re.fullmatch(…)` then `if match:`;
+        an `elif` or an `and` chain binds the match object inline: `elif match := re.fullmatch(…):`.
+        """
         for i, branch in enumerate(node.branches):
             if i > 0:
                 self.comment(branch)
-            self.w.line(f"{'if' if i == 0 else 'elif'} {self.expr(branch.cond).text}:")
+            keyword_ = "if" if i == 0 else "elif"
+            matches = _and_chain_matches(branch.cond)
+            variables = [MATCH if k == 0 else f"{MATCH}_{k + 1}" for k in range(len(matches))]
+            if i == 0 and matches and branch.cond is matches[0]:
+                self.w.line(f"{MATCH} = {self.regex_call('fullmatch', branch.cond.pattern, branch.cond.subject)}")
+                self.w.line(f"if {MATCH}:")
+            else:
+                self.match_vars = {id(m): "" for m in _and_chain_matches(branch.cond, unbound=True)}
+                self.match_vars.update({id(m): var for m, var in zip(matches, variables)})
+                try:
+                    self.w.line(f"{keyword_} {self.expr(branch.cond).text}:")
+                finally:
+                    self.match_vars = {}
             with self.w.block():
+                for match, variable in zip(matches, variables):
+                    self.bind_captures(match.names, variable)
                 self.block(branch.body)
         if node.otherwise is not None:
             self.comment(node.otherwise)
@@ -985,6 +1090,70 @@ class _Emitter:
             self.helpers.add("ints")
             return Code(f"[ints(line) for line in {_paren(block, OR)}]")
         return Code(f"[list(line) for line in {_paren(block, OR)} if line.strip()]")
+
+    # string patterns (spec: Usage manual -> Strings)
+
+    def regex_call(self, func: str, pattern: str, source: ast.Expr | Code) -> str:
+        """`re.fullmatch(r"…", s)` or `re.finditer(r"…", s)` for a pattern (see `pattern_regex`)."""
+        self.imports.add("import re")
+        code = source if isinstance(source, Code) else self.expr(source)
+        regex = pattern_regex(pattern, scanning=func == "finditer")
+        return f're.{func}(r"{regex}", {_paren(code, COND)})'
+
+    def bind_captures(self, names, match: str) -> None:
+        """`a, b = map(cap, match.groups())` (`a = cap(match[1])` for one name; nothing for none)."""
+        bound = [self.name(name) for name in bound_names(names)]
+        if not bound:
+            return
+        self.helpers.add("cap")
+        if len(bound) == 1:
+            self.w.line(f"{bound[0]} = cap({match}[1])")
+        else:
+            self.w.line(f"{', '.join(bound)} = map(cap, {match}.groups())")
+
+    def expr_Matches(self, node: ast.Matches) -> Code:
+        """`bool(re.fullmatch(…))`; in an `If` condition `match := re.fullmatch(…)` (see `stmt_If`)."""
+        call = self.regex_call("fullmatch", node.pattern, node.subject)
+        variable = self.match_vars.get(id(node))
+        if variable:
+            return Code(f"{variable} := {call}", LAMBDA)
+        if variable == "":  # binds nothing: the match object is truthy enough
+            return Code(call)
+        return Code(f"bool({call})")
+
+    def expr_EveryMatch(self, node: ast.EveryMatch) -> Code:
+        """The capture tuples of all matches; one name gives its values, none the matched texts."""
+        call = self.regex_call("finditer", node.pattern, node.source)
+        bound = bound_names(node.names)
+        if not bound:
+            element = f"{MATCH}[0]"
+        else:
+            self.helpers.add("cap")
+            element = f"cap({MATCH}[1])" if len(bound) == 1 else f"tuple(map(cap, {MATCH}.groups()))"
+        return Code(f"[{element} for {MATCH} in {call}]")
+
+    def stmt_ForEachMatch(self, node: ast.ForEachMatch) -> None:
+        self.w.line(f"for {MATCH} in {self.regex_call('finditer', node.pattern, node.source)}:")
+        with self.w.block():
+            self.bind_captures(node.names, MATCH)
+            self.block(node.body)
+
+    def stmt_ReadAs(self, node: ast.ReadAs) -> None:
+        """fullmatch, a ValueError naming the .gb line and the pattern if it fails, then the names."""
+        source = self.expr(node.source)
+        self.w.line(f"{MATCH} = {self.regex_call('fullmatch', node.pattern, source)}")
+        self.w.line(f"if not {MATCH}:")
+        with self.w.block():
+            self.w.line(f"raise ValueError({self.read_as_message(node, source.text)})")
+        self.bind_captures(node.names, MATCH)
+
+    def read_as_message(self, node: ast.ReadAs, source: str) -> str:
+        """`f"line 3: {s!r} does not match \\"{{a}},{{b}}\\""` (concatenation if `s` cannot sit in an f-string)."""
+        pattern = _pystr(node.pattern)[1:-1]
+        if any(ch in source for ch in '"\\{}\n'):
+            return f'"line {node.line}: " + repr({source}) + " does not match \\"{pattern}\\""'
+        pattern = pattern.replace("{", "{{").replace("}", "}}")
+        return f'f"line {node.line}: {{{source}!r}} does not match \\"{pattern}\\""'
 
     def expr_AsKind(self, node: ast.AsKind) -> Code:
         func = {

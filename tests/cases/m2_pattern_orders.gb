@@ -1,0 +1,32 @@
+This is the tale of day 5, 2022.
+The elves unwrapped the gifts as lines called orders.
+Read the first of orders as "crates: {low}, {high}".
+
+To score of order:
+    If order matches "move {amount} from {from-stack} to {to-stack}":
+        Report amount times 100 plus from-stack times 10 plus to-stack.
+    Otherwise if order matches "turn {angle} ({_})":
+        Report angle.
+    Report 0.
+
+Part one:
+    Let result be 0.
+    For each order in the rest of orders:
+        Increase result by score of order.
+    Unpack (low, high) into a and b.
+    Swap a and b.
+    The elves whisper a, b.
+    Santa receives a star for result.
+
+Part two:
+    A list called names.
+    For each order in orders:
+        If order matches "name: {who}?" and the size of order is more than 9:
+            Put who into names.
+        If order matches "{_}.{_}+{_}*":
+            The elves whisper "dots and plus:", order.
+    Let digits be every match of "[{d}]" in the last of orders.
+    Let words be every match of "<{w}>" in the last of orders.
+    The elves whisper digits, words.
+    Read the last of orders as "{_} [{x}] [{y}] [{z}] {tail}".
+    Santa receives a star for (names, x plus y plus z, tail).

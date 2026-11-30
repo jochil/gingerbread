@@ -135,6 +135,12 @@ REGISTRY: dict[str, Helper] = {
         '    return [int(x) for x in re.findall(r"-?\\d+", s)]',
         imports=["import re"],
     ),
+    # string patterns (M2): a captured piece that is a whole number becomes an int
+    "cap": Helper(
+        "def cap(text):\n"
+        '    return int(text) if re.fullmatch(r"-?\\d+", text) else text',
+        imports=["import re"],
+    ),
     "show": Helper(
         "def show(x):\n"
         "    if isinstance(x, list) and x and all(isinstance(row, list) for row in x):\n"
