@@ -54,6 +54,18 @@ def test_continuation_lines_join_with_one_space_and_keep_the_first_line():
     assert second.line == 4
 
 
+def test_continuation_joins_are_recorded_with_line_and_token_index():
+    first, second = lex("Let x be\n        1 plus\n    2.\nStop.\n")
+    assert first.joins == [(2, 3), (3, 5)]
+    assert first.tokens[3].line == 2 and first.tokens[5].line == 3
+    assert second.joins == []
+
+
+def test_notes_record_no_joins():
+    [note] = lex("Note: a long\n    remark.\n")
+    assert note.joins == []
+
+
 def test_deeper_line_after_a_full_stop_is_not_a_continuation():
     sentences = lex("Stop.\n    Skip.\n")
     assert [(s.text, s.indent) for s in sentences] == [("Stop.", 0), ("Skip.", 1)]

@@ -1430,6 +1430,22 @@ Part one:
 day01.gb line 4: a sentence must end with '.' or ':'
 ```
 
+**A missing colon.** Without its `:`, a block opener such as `If …`, `For each …` or `While …` does
+not open a block: the deeper line below it becomes a continuation line of the same sentence. When
+that sentence makes no sense, but its first line would open a block with a `:`, `gb` says so.
+
+```gingerbread-error
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    For each row in rows
+        Whisper row.
+```
+
+```text
+day01.gb line 4: this sentence continues on line 5; did you forget ':' at the end of line 4?
+```
+
 **A sentence `gb` doesn't know.** Check the [Cheat sheet](#cheat-sheet) for the right form; output
 is `The elves whisper …`.
 

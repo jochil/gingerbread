@@ -15,6 +15,8 @@ Rules beyond the spec, decided here:
 * Strings know the escapes ``\\"``, ``\\n`` and ``\\\\``; any other escape is an error.
   A string cannot span lines, not even continuation lines.
 * A line starting with ``Note:`` (any case) is a note; notes may have continuation lines too.
+* Each join is recorded in ``Sentence.joins``, so the parser can hint at a forgotten ``:`` when a
+  joined sentence does not parse.
 * Block structure (an indent after ``:``, no unexpected indent) is left to the parser, which sees
   ``Sentence.indent``.
 """
@@ -46,6 +48,8 @@ class Sentence:
     is_note: bool = False
     note: str | None = None  # for notes: the text after "Note:"
     col: int = 1  # column of the first character
+    # where continuation lines were joined: (line number, index in `tokens` of its first token)
+    joins: list[tuple[int, int]] = field(default_factory=list)
 
 
 NUMBER_WORDS = {
@@ -129,6 +133,7 @@ def lex(source: str) -> list[Sentence]:
             if current.is_note:
                 current.note += " " + text
             else:
+                current.joins.append((number, len(current.tokens)))
                 current.tokens += _tokenize(text, number, spaces + 1)
         else:
             if sentences:

@@ -34,7 +34,7 @@ from dataclasses import dataclass, replace
 
 from gingerbread import ast as A
 from gingerbread.errors import GingerbreadError
-from gingerbread.lexer import INT, STRING, SYMBOL, WORD, Sentence, Token, lemma, lex
+from gingerbread.lexer import INT, OPEN, STRING, SYMBOL, WORD, Sentence, Token, lemma, lex
 
 # --- vocabulary ----------------------------------------------------------------------------------
 
@@ -413,6 +413,37 @@ class _Parser:
     # --- one sentence: then, narrators, forms ----------------------------------------------------
 
     def sentence(self, s: Sentence) -> A.Node | _Opener:
+        try:
+            return self.joined_sentence(s)
+        except GingerbreadError:
+            hint = self.colon_hint(s)
+            if hint is None:
+                raise
+            raise hint from None
+
+    def colon_hint(self, s: Sentence) -> GingerbreadError | None:
+        """A block opener without its ':' (`If x is 3` above an indented `Stop.`) makes the lexer join
+        the deeper line as a continuation line. If the failed sentence `s` has such a join and its
+        first physical line parses as a block opener once a ':' is added, return the error that says
+        so; otherwise None."""
+        if not s.joins:
+            return None
+        joined_at, k = s.joins[0]
+        head = s.tokens[:k]
+        last = head[-1]
+        colon = Token(OPEN, ":", ":", last.line, last.col + len(last.text))
+        text = " ".join(t.text for t in head) + ":"
+        try:
+            opener = self.joined_sentence(Sentence(s.line, s.indent, text, [*head, colon], opens_block=True, col=s.col))
+        except GingerbreadError:
+            return None
+        if not isinstance(opener, _Opener):
+            return None
+        message = f"this sentence continues on line {joined_at}; did you forget ':' at the end of line {s.line}?"
+        return GingerbreadError(line=s.line, message=message, column=colon.col)
+
+    def joined_sentence(self, s: Sentence) -> A.Node | _Opener:
+        """Parse one sentence (continuation lines already joined by the lexer)."""
         toks = s.tokens[:-1]
         ctx = _Ctx(s.line, s.text, s.opens_block, s.tokens[-1])
         if toks and toks[0].kind == WORD and toks[0].value == "then":

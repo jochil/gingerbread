@@ -331,3 +331,55 @@ def test_habit_verbs_map_to_their_sentence_form():
     base = "The elves unwrapped the gifts as lines called rows.\n\nPart one:\n    "
     assert _suggestions(base + "Print the size of rows.\n")[0] == "Whisper X."
     assert _suggestions(base + "Set x to 3.\n")[0] == "Let NAME be X."
+
+
+# --- a missing ':' at the end of a block opener ------------------------------------------
+
+PART = HEADER + "\nPart one:\n"  # the program's lines 1-3
+
+
+def _colon_hint(opener_line: int, continued_on: int) -> str:
+    return f"this sentence continues on line {continued_on}; did you forget ':' at the end of line {opener_line}?"
+
+
+def test_missing_colon_after_if_gives_the_colon_hint():
+    err = parse_error(PART + "    Let x be 3.\n    If x is 3\n        Stop.\n")
+    assert (err.line, err.message) == (5, _colon_hint(5, 6))
+    assert err.column == len("    If x is 3") + 1  # where the ':' belongs
+    assert err.suggestions == []
+
+
+def test_missing_colon_after_for_each_gives_the_colon_hint():
+    err = parse_error(PART + "    For each row in rows\n        Whisper row.\n")
+    assert (err.line, err.message) == (4, _colon_hint(4, 5))
+
+
+def test_missing_colon_after_while_gives_the_colon_hint():
+    err = parse_error(PART + "    Let x be 0.\n    While x is less than 3\n        Increase x by 1.\n")
+    assert (err.line, err.message) == (5, _colon_hint(5, 6))
+
+
+def test_missing_colon_after_a_part_header_gives_the_colon_hint():
+    err = parse_error(HEADER + "\nPart one\n    Whisper 3.\n")
+    assert (err.line, err.message) == (3, _colon_hint(3, 4))
+
+
+def test_colon_hint_names_the_first_continuation_line_and_comes_through_the_cli():
+    err = cli_error(PART + "    If 1 is 1\n        Whisper 1,\n            2.\n")
+    assert err.format("day07.gb") == "day07.gb line 4: " + _colon_hint(4, 5)
+
+
+def test_legitimate_continuation_line_parses_without_a_hint():
+    program = parse(lex(PART + "    Let x be 1 plus\n        2 plus 3.\n    Whisper x.\n"))
+    let, whisper = program.parts[0].body
+    assert let.sentence == "Let x be 1 plus 2 plus 3."
+    assert type(whisper).__name__ == "Whisper"
+
+
+def test_joined_sentence_failing_for_another_reason_gets_no_colon_hint():
+    # `Let x be 3` + ':' is not a block opener, so the hint would mislead.
+    err = parse_error(PART + "    Let x be 3\n        Stop.\n")
+    assert "forget ':'" not in err.message
+    # A real continuation line with a typo on it keeps the parser's own error.
+    err = parse_error(PART + "    Let x be 1 plus\n        2 plus plus 3.\n")
+    assert "forget ':'" not in err.message
