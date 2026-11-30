@@ -13,11 +13,10 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
-This manual covers everything that works today: milestone **M1**, the parts of **M2** that have
-landed (sacks, chimneys, workshops and spans, `Unpack` and `Swap`, and recipes), and the parts of
-**M3** that have landed (floorplan basics and the `Search` block). Features that are planned but
-not built yet are marked **coming in M2**, **M3** or **M4**, and their examples are shown in grey
-`text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
+This manual covers everything that works today: milestones **M1** and **M2** (sacks, chimneys,
+workshops and spans, recipes, string patterns, `Unpack` and `Swap`), and the parts of **M3** that
+have landed (floorplan basics and the `Search` block). Features that are planned but not built yet
+are marked **coming in M3** or **M4**, and their examples are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
 an input is shown, it prints exactly the output shown.
 
 Contents:
@@ -27,16 +26,19 @@ Contents:
 3. [How a program is built](#how-a-program-is-built)
 4. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
    [workshops](#workshops-priority-queues) and [spans](#spans-inclusive-ranges)
-5. [Recipes](#recipes)
-6. [Floorplans](#floorplans)
-7. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
+5. [Reading messy input](#reading-messy-input): [patterns](#patterns),
+   [`matches`](#whole-lines-matches), [`Read … as`](#reading-a-line-you-know-read--as),
+   [scanning](#scanning-for-each-match-of-and-every-match-of) and [`Unpack` and `Swap`](#unpack-and-swap)
+6. [Recipes](#recipes)
+7. [Floorplans](#floorplans)
+8. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
    [the shortest way](#the-shortest-way), [the cheapest way](#the-cheapest-way),
    [every reachable state](#every-reachable-state), [every way](#every-way) and
    [remembering the path](#remembering-the-path)
-8. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
-9. [Errors and how to fix them](#errors-and-how-to-fix-them)
-10. [The gb command](#the-gb-command)
-11. [Coming later](#coming-later)
+9. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
+10. [Errors and how to fix them](#errors-and-how-to-fix-them)
+11. [The gb command](#the-gb-command)
+12. [Coming later](#coming-later)
 
 ## Quick start
 
@@ -1034,7 +1036,9 @@ Let label be the text of 42.
 | `the digit of "7"` | `int("7")` |
 | `the text of 42` | `str(42)` |
 
-`If s matches "{a}-{b}":`, `Read s as "…".` and `every match of "mul({a},{b})" in s` come in M2.
+For lines with structure, such as `Alice: 3-7` or `mul(2,4)`, use a pattern: `If s matches
+"{a}-{b}":`, `Read s as "…".` and `every match of "mul({a},{b})" in s`. See
+[Reading messy input](#reading-messy-input).
 
 ### Output
 
@@ -1056,6 +1060,286 @@ Santa receives a star for the size of rows.
 * `Show NAME.` prints a grid (a list of lists) as its rows of characters, and anything else as
   Python would print it.
 * The answer sentence only works inside a part.
+
+## Reading messy input
+
+AoC inputs are often lines like `Alice: 3-7` or a long scramble like `xmul(2,4)%&mul[3,7]`. A
+**pattern** reads them in one sentence, without regular expressions.
+
+### Patterns
+
+A pattern is a string with `{name}` placeholders. Each placeholder captures a piece of the text
+and gives it that name. Everything else in the pattern must appear exactly as written: dots,
+brackets, `+` and `*` are plain characters, not regex. `{_}` matches a piece without keeping it.
+
+A captured piece that is a whole number, optionally negative, becomes a number. Anything else stays
+text. With `"abc=-12"` and `"{word}={n}"`, `word` is `"abc"` and `n` is `-12`:
+
+```gingerbread
+Let line be "abc=-12".
+If line matches "{word}={n}":
+    The elves whisper word, n plus 1.
+If "1.5+x" matches "{a}.{b}+{_}":
+    The elves whisper a, b, a plus b.
+```
+
+```input
+unused
+```
+
+```output
+abc -11
+1 5 6
+part1: None
+part2: None
+```
+
+Placeholder names follow the rules for [names](#names): one lowercase word, such as `{low}` or
+`{to-stack}`. A reserved word (`{count}`, `{total}`, `{first}`, `{rest}`, …) or a number word
+(`{three}`) is not allowed, and neither is the same name twice in one pattern: `"{a}-{a}"`.
+
+### Whole lines: `matches`
+
+`If TEXT matches "PATTERN":` checks that the whole text fits the pattern. If it does, the
+placeholders become names inside the block. `Otherwise if … matches` tries the next pattern:
+
+```gingerbread
+This is the tale of day 9, 2026.
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    Let widest be 0.
+    For each row in rows:
+        If row matches "{who}: {low}-{high}":
+            The elves whisper who, high minus low.
+            Let widest be the greatest of [widest, high minus low].
+        Otherwise if row matches "#{_}":
+            The elves whisper "skipping a comment".
+    Santa receives a star for widest.
+
+Part two:
+    Santa receives a star for the count of row in rows where row matches "#{_}".
+```
+
+```input
+Alice: 3-7
+# a comment
+Bob: 10-12
+Carol: 0-9
+```
+
+```output
+Alice 4
+skipping a comment
+Bob 2
+Carol 9
+part1: 9
+part2: 1
+```
+
+The pattern becomes a regular expression with one `(.*?)` group per placeholder, and the captures
+go through the small helper `cap`, which turns whole numbers into `int`:
+
+```python
+        match = re.fullmatch(r"(.*?): (.*?)-(.*?)", row)
+        if match:
+            who, low, high = map(cap, match.groups())
+```
+
+Outside an `If`, `TEXT matches "PATTERN"` is a yes/no value, as in part two above:
+
+```python
+    return sum(1 for row in rows if bool(re.fullmatch(r"#.*?", row)))
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `If row matches "{who}: {low}-{high}":` | `match = re.fullmatch(r"(.*?): (.*?)-(.*?)", row)` |
+| `Otherwise if row matches "#{_}":` | `elif re.fullmatch(r"#.*?", row):` |
+| `row matches "#{_}"` | `bool(re.fullmatch(r"#.*?", row))` |
+
+* The names belong to their branch: use them inside the block below the `If`.
+* Each piece takes as little text as it can while the whole line still fits. So `Carol: -4-2`
+  gives `low` the empty text and `high` the text `"4-2"`: the first `-` already ends `{low}`. When
+  numbers may be negative, pick a separator that cannot be part of them, or use
+  [`the numbers in`](#strings).
+
+**Captures are not visible in the rest of their own condition.** In `If row matches "{low}-{high}"
+and low is more than 3:`, `low` does not exist yet, and `gb` says
+`I don't know low yet`. Nest a second `If` instead:
+
+```gingerbread
+For each row in rows:
+    If row matches "{who}: {low}-{high}":
+        If high minus low is more than 3:
+            The elves whisper who, "has a wide range".
+```
+
+```input
+Alice: 3-7
+Bob: 10-12
+```
+
+```output
+Alice has a wide range
+part1: None
+part2: None
+```
+
+A condition that doesn't use the captures may share the line: `If row matches "#{_}" and the size
+of row is more than 5:` works.
+
+### Reading a line you know: `Read … as`
+
+When a line must fit, `Read TEXT as "PATTERN".` binds the names for the rest of the scope, with no
+block:
+
+```gingerbread
+Read the first of rows as "crates: {low}, {high}".
+The elves whisper low plus high.
+```
+
+```input
+crates: 7, -3
+```
+
+```output
+4
+part1: None
+part2: None
+```
+
+If the line doesn't fit, the program stops with an error that names the sentence's line:
+
+```python
+    match = re.fullmatch(r"crates: (.*?), (.*?)", rows[0])
+    if not match:
+        raise ValueError(f"line 4: {rows[0]!r} does not match \"crates: {{low}}, {{high}}\"")
+    low, high = map(cap, match.groups())
+```
+
+(In this fragment the `Read` sentence is line 4 of the program, after the unwrap line, a blank line
+and `Part one:`.) On the input `crates: 7; -3`, `gb run` shows:
+
+```text
+day01.gb line 4: Read the first of rows as "crates: {low}, {high}".
+ValueError: line 4: 'crates: 7; -3' does not match "crates: {low}, {high}"
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Read the first of rows as "crates: {low}, {high}".` | `match = re.fullmatch(r"crates: (.*?), (.*?)", rows[0])` |
+
+### Scanning: `For each match of` and `every match of`
+
+To find a pattern anywhere in a text, scan for it. This is 2024 day 3 part one: add up `a * b` for
+every well-formed `mul(a,b)` in the corrupted memory. Part two here gives the same answer with
+`every match of`:
+
+```gingerbread
+This is the tale of day 3, 2024.
+The elves unwrapped the gifts as text called memory.
+
+Part one:
+    Let answer be 0.
+    For each match of "mul({a},{b})" in memory:
+        Increase answer by a times b.
+    Santa receives a star for answer.
+
+Part two:
+    Let pairs be every match of "mul({a},{b})" in memory.
+    Santa receives a star for the sum of a times b for each a and b in pairs.
+```
+
+```input
+xmul(2,4)%&mul[3,7]!@^do_not_mul(5,5)+mul(32,64]then(mul(11,8)mul(8,5))
+```
+
+```output
+part1: 161
+part2: 161
+```
+
+```python
+    for match in re.finditer(r"mul\(([^(),]*?),([^(),]*?)\)", memory):
+        a, b = map(cap, match.groups())
+```
+
+The matches are `mul(2,4)`, `mul(5,5)`, `mul(11,8)` and `mul(8,5)`: 8 + 25 + 88 + 40 = 161.
+`mul[3,7]` has the wrong brackets.
+
+**The scanning rule.** When scanning, a piece never contains the punctuation or spaces that appear
+in the pattern itself. For `mul({a},{b})` those are `(`, `,` and `)`, so each piece is
+`[^(),]*?` instead of `.*?`. That is why `mul(32,64]then(mul(11,8)` works: `{b}` would have to
+run on through `64]then(mul(11,8`, which contains `(` and `,`, so that attempt fails, and the scan
+finds `mul(11,8)` instead. With plain `.*?` it would capture `64](mul(11,8` and lose `mul(11,8)`.
+A piece at the very end of a scanning pattern takes everything up to the next such punctuation
+mark (or the end of the text).
+
+`every match of` gives a list. Its items depend on how many names the pattern has:
+
+```gingerbread
+Let line be the first of rows.
+The elves whisper every match of "mul({a},{b})" in line.
+The elves whisper every match of "[{d}]" in line.
+The elves whisper every match of "mul({_},{_})" in line.
+For each match of "<{w}>" in line:
+    The elves whisper w.
+```
+
+```input
+mul(2,3) [4] [-5] mul(x,y) [6] <hi><there>
+```
+
+```output
+[(2, 3), ('x', 'y')]
+[4, -5, 6]
+['mul(2,3)', 'mul(x,y)']
+hi
+there
+part1: None
+part2: None
+```
+
+* Two or more names: a tuple per match, `(2, 3)`. Loop over them with `For each a and b in pairs:`.
+* One name: the plain values, `[4, -5, 6]`.
+* No names (only `{_}`): the matched texts, `'mul(2,3)'`.
+
+| Gingerbread | Python |
+| -- | -- |
+| `For each match of "mul({a},{b})" in memory:` | `for match in re.finditer(r"mul\(([^(),]*?),([^(),]*?)\)", memory):` |
+| `every match of "mul({a},{b})" in memory` | `[tuple(map(cap, match.groups())) for match in re.finditer(r"mul\(([^(),]*?),([^(),]*?)\)", memory)]` |
+| `every match of "[{d}]" in line` | `[cap(match[1]) for match in re.finditer(r"\[([^\[\]]*?)\]", line)]` |
+| `every match of "mul({_},{_})" in line` | `[match[0] for match in re.finditer(r"mul\([^(),]*?,[^(),]*?\)", line)]` |
+
+### Unpack and Swap
+
+Not every line needs a pattern. When `split by` already gives the pieces, `Unpack` names them, and
+`Swap` exchanges two names. Both are in the [Variables](#variables) cheat sheet:
+
+```gingerbread
+Unpack (the first of rows) split by "," into x, y and z.
+Swap x and z.
+The elves whisper x, y, z.
+```
+
+```input
+a,b,c
+```
+
+```output
+c b a
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Unpack (the first of rows) split by "," into x, y and z.` | `x, y, z = rows[0].split(",")` |
+| `Swap x and z.` | `x, z = z, x` |
+
+Unpacked pieces stay text: write `the number in x` for a number, or use a pattern, whose captures
+become numbers by themselves.
 
 ## Recipes
 
@@ -2017,7 +2301,11 @@ day01.gb line 9: A search cannot change tries, which belongs outside it; read th
 | `def f(a, b): ... return v` | `To f of a and b:` … `Report v.` |
 | `@functools.cache def f(a, b)` | `To f of a and b, remembering:` |
 | `a, b = pair`, `a, b = b, a` | `Unpack pair into a and b.`, `Swap a and b.` |
-| `re.match(r"(\d+)-(\d+)", s)` | `If s matches "{a}-{b}":` (coming in M2) |
+| `m = re.fullmatch(r"(.*?)-(.*?)", s)`, `if m: a, b = m.groups()` | `If s matches "{a}-{b}":` (pieces of digits become ints) |
+| `bool(re.fullmatch(r"(.*?)-(.*?)", s))` | `s matches "{a}-{b}"` |
+| `a, b = re.fullmatch(r"(.*?),(.*?)", s).groups()` | `Read s as "{a},{b}".` (stops with an error if `s` doesn't fit) |
+| `for m in re.finditer(r"mul\((\d+),(\d+)\)", s):` | `For each match of "mul({a},{b})" in s:` |
+| `re.findall(r"mul\((\d+),(\d+)\)", s)` | `every match of "mul({a},{b})" in s` (see [the scanning rule](#scanning-for-each-match-of-and-every-match-of)) |
 | `grid[p[0]][p[1]]`, `(p[0] + d[0], p[1] + d[1])` | `grid at p`, `p moved d` (grid a floorplan) |
 | BFS / Dijkstra / flood fill | `Search grid for the shortest way, called steps:` (see [Searching](#searching)) |
 | `itertools.combinations(xs, 2)` | `For every pair a and b in xs:` (coming in M4) |
@@ -2190,6 +2478,34 @@ day01.gb line 4: a generator needs parentheses, e.g. '(EXPR for each NAME in VAL
     "For each match of "PATTERN" in X:"
 ```
 
+**A reserved word as a placeholder.** Placeholders follow the same rules as names: `{count}`,
+`{total}`, `{rest}` and the number words are taken. Rename the piece, e.g. `{amount}`.
+
+```gingerbread-error
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    For each row in rows:
+        If row matches "{count} x {item}":
+            The elves whisper item.
+```
+
+```text
+day01.gb line 5: {count} in the pattern "{count} x {item}": 'count' is a reserved word and cannot be a name
+```
+
+**A line that doesn't fit `Read … as`.** This one is not caught by `gb` but when the program runs:
+`Read` stops it with a `ValueError` that names the line, the text and the pattern. `gb run` shows
+it like any [crash](#when-your-solution-crashes):
+
+```text
+day01.gb line 4: Read the first of rows as "crates: {low}, {high}".
+ValueError: line 4: 'crates: 7; -3' does not match "crates: {low}, {high}"
+```
+
+Check the text with `The elves whisper …`; often a separator differs (`;` for `,`) or there is an
+extra space. If some lines legitimately differ, use `If … matches` instead.
+
 **Not built yet.** A feature that comes in a later milestone says so:
 
 ```gingerbread-error
@@ -2239,16 +2555,6 @@ Install it once with `uv python install pypy@3.11`.
 
 These are planned and described in `docs/SPEC.md`. Until they land, `gb` stops with a "comes in M…"
 error, and the examples here are not tested.
-
-**M2 — string patterns.** `If s matches "{a}-{b}":`, `Read s as "…".` and
-`every match of "mul({a},{b})" in s`.
-
-```text
-If line matches "{name}: {low}-{high}":
-    Put the span from low to high into spans.
-Read line as "{x},{y}".
-Let pairs be every match of "mul({a},{b})" in memory.
-```
 
 **M3 — the rest of the floorplan forms.** Finding places, whole-grid changes and arrows:
 
