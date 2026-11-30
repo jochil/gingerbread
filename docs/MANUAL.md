@@ -13,11 +13,11 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
-This manual covers everything that works today: milestones **M1**, **M2** and **M3** are complete
-(sacks, chimneys, workshops and spans, recipes, string patterns, `Unpack` and `Swap`, floorplans and
-the `Search` block). Features that are planned but not built yet are marked **coming in M4**, and
-their examples are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is
-tested: it transpiles, and where an input is shown, it prints exactly the output shown.
+This manual covers the whole language: milestones **M1** to **M4** are complete (sacks, chimneys,
+workshops and spans, recipes, string patterns, `Unpack` and `Swap`, floorplans, the `Search` block,
+garlands, families, maps of roads, combinatoric loops, loops over states, binary search and
+polygons). Everything in a `gingerbread` block in this file is tested: it transpiles, and where an
+input is shown, it prints exactly the output shown.
 
 Contents:
 
@@ -26,8 +26,10 @@ Contents:
 3. [Examples](#examples): [simple programs](#simple-programs) and
    [past Advent of Code puzzles](#past-advent-of-code-puzzles)
 4. [How a program is built](#how-a-program-is-built)
-5. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
-   [workshops](#workshops-priority-queues) and [spans](#spans-inclusive-ranges)
+5. [Cheat sheet](#cheat-sheet), including [loops over states](#loops-over-states),
+   [sacks](#sacks-stacks), [chimneys](#chimneys-queues), [garlands](#garlands-rotating-lists),
+   [workshops](#workshops-priority-queues), [spans](#spans-inclusive-ranges),
+   [families](#families-union-find) and [maps of roads](#maps-of-roads-graphs)
 6. [Reading messy input](#reading-messy-input): [patterns](#patterns),
    [`matches`](#whole-lines-matches), [`Read … as`](#reading-a-line-you-know-read--as),
    [scanning](#scanning-for-each-match-of-and-every-match-of) and [`Unpack` and `Swap`](#unpack-and-swap)
@@ -37,12 +39,14 @@ Contents:
    [a guard on patrol](#example-a-guard-on-patrol)
 9. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
    [the shortest way](#the-shortest-way), [the cheapest way](#the-cheapest-way),
-   [every reachable state](#every-reachable-state), [every way](#every-way) and
-   [remembering the path](#remembering-the-path)
-10. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
-11. [Errors and how to fix them](#errors-and-how-to-fix-them)
-12. [The gb command](#the-gb-command)
-13. [Coming later](#coming-later)
+   [every reachable state](#every-reachable-state), [every way](#every-way),
+   [remembering the path](#remembering-the-path) and [roads](#roads-as-a-search-space)
+10. [More algorithms](#more-algorithms): [binary search](#binary-search) and [polygons](#polygons)
+11. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
+12. [Errors and how to fix them](#errors-and-how-to-fix-them)
+13. [The gb command](#the-gb-command)
+14. [Highlighting in VS Code](#highlighting-in-vs-code)
+15. [What's next](#whats-next)
 
 ## Quick start
 
@@ -763,6 +767,114 @@ part1: 11
 part2: 31
 ```
 
+#### 2021 day 1: Sonar Sweep
+
+A list of depth readings: part one counts how often a reading is deeper than the one before. Part
+two first adds up each three readings in a row, and counts how often such a sum grows.
+`For every window w of 3 in` gives the threes, and one recipe counts the rises for both parts.
+
+```gingerbread
+This is the tale of day 1, 2021.
+The elves unwrapped the gifts as numbers called depths.
+
+To rises of values:
+    Report the count of a in the windows of 2 in values where a at 1 is more than a at 0.
+
+Part one:
+    Santa receives a star for rises of depths.
+
+Part two:
+    A list called sums.
+    For every window w of 3 in depths:
+        Put the sum of w into sums.
+    Santa receives a star for rises of sums.
+```
+
+```input
+199
+200
+208
+210
+200
+207
+240
+269
+260
+263
+```
+
+```output
+part1: 7
+part2: 5
+```
+
+#### 2020 day 1: Report Repair
+
+Find the two expenses that add up to 2020 and multiply them; in part two, the three that do.
+`For every pair` and `For every group … of 3` try each choice once, and the answer can be given
+right inside the loop.
+
+```gingerbread
+This is the tale of day 1, 2020.
+The elves unwrapped the gifts as numbers called expenses.
+
+Part one:
+    For every pair a and b in expenses:
+        If a plus b is 2020:
+            Santa receives a star for a times b.
+
+Part two:
+    For every group trio of 3 in expenses:
+        If the sum of trio is 2020:
+            Santa receives a star for the product of trio.
+```
+
+```input
+1721
+979
+366
+299
+675
+1456
+```
+
+```output
+part1: 514579
+part2: 241861950
+```
+
+#### 2023 day 1: Trebuchet?!
+
+Each line hides digits among letters. Its calibration value is the two-digit number made of the
+first and the last digit on the line; add them up. The digits are texts, so `plus` glues them
+together, and `the number of` reads the two-digit text as a number. Part two of the puzzle comes with
+a different example, so it is left out here.
+
+```gingerbread
+This is the tale of day 1, 2023.
+The elves unwrapped the gifts as lines called document.
+
+To calibration of row:
+    Let found be the list of c for each c in the characters of row where c is in "0123456789".
+    Let both be (the first of found) plus (the last of found).
+    Report the number of both.
+
+Part one:
+    Santa receives a star for the sum of calibration of row for each row in document.
+```
+
+```input
+1abc2
+pqr3stu8vwx
+a1b2c3d4e5f
+treb7uchet
+```
+
+```output
+part1: 142
+part2: None
+```
+
 #### 2023 day 6: Wait For It
 
 In each boat race, holding the button longer makes the boat faster but leaves less time to move.
@@ -975,6 +1087,150 @@ Part two:
 ```output
 part1: 2
 part2: 4
+```
+
+#### 2025 day 2: Gift Shop
+
+The input is one line of ID ranges such as `11-22`. An ID is fake when its digits are one block
+written twice (`6464`), and in part two when they are one block written two or more times
+(`121212`); add up the fake IDs in all ranges. `the whole numbers in` reads `11-22` as 11 and 22
+(`the numbers in` would make the 22 negative), and a text `times` a number repeats it.
+
+```gingerbread
+This is the tale of day 2, 2025.
+The elves unwrapped the gifts as text called puzzle.
+Let ranges be the list of the whole numbers in piece for each piece in puzzle split by ",".
+
+To repeats of id and parts:
+    Let label be the text of id.
+    If the size of label modulo parts is not 0:
+        Report no.
+    Let block be the first (the size of label divided by parts) of label.
+    Report label is block times parts.
+
+To silly of id:
+    For every parts from 2 to the size of the text of id:
+        If repeats of id and parts:
+            Report yes.
+    Report no.
+
+Part one:
+    Let found be 0.
+    For each lo and hi in ranges:
+        For every id from lo to hi:
+            If repeats of id and 2:
+                Increase found by id.
+    Santa receives a star for found.
+
+Part two:
+    Let found be 0.
+    For each lo and hi in ranges:
+        For every id from lo to hi:
+            If silly of id:
+                Increase found by id.
+    Santa receives a star for found.
+```
+
+```input
+11-22,95-115,998-1012,1188511880-1188511890,222220-222224,1698522-1698528,446443-446449,38593856-38593862,565653-565659,824824821-824824827,2121212118-2121212124```
+
+```output
+part1: 1227775554
+part2: 4174379265
+```
+
+#### 2024 day 7: Bridge Repair
+
+Each line has a test value and some numbers. Can operators between the numbers, worked out from left
+to right, make the test value? Part one has `+` and `*`; part two adds `||`, which glues two numbers
+together (`12 || 345` is `12345`). Add up the test values that can be made. `For every choice ops of
+N from` tries every row of N operators.
+
+```gingerbread
+This is the tale of day 7, 2024.
+The elves unwrapped the gifts as number lines called equations.
+
+To result of values and ops:
+    Let value be the first of values.
+    For each op at i in ops:
+        Let next-value be values at (i plus 1).
+        If op is "+":
+            Increase value by next-value.
+        Otherwise if op is "*":
+            Multiply value by next-value.
+        Otherwise:
+            Let digits-text be (the text of value) plus (the text of next-value).
+            value is now the number of digits-text.
+    Report value.
+
+To calibration of equation and symbols:
+    Let goal be the first of equation.
+    Let values be the rest of equation.
+    For every choice ops of the size of values minus 1 from symbols:
+        If result of values and ops is goal:
+            Report goal.
+    Report 0.
+
+Part one:
+    Santa receives a star for the sum of calibration of e and ["+", "*"] for each e in equations.
+
+Part two:
+    Santa receives a star for the sum of calibration of e and ["+", "*", "||"] for each e in equations.
+```
+
+```input
+190: 10 19
+3267: 81 40 27
+83: 17 5
+156: 15 6
+7290: 6 8 6 15
+161011: 16 10 13
+192: 17 8 14
+21037: 9 7 18 13
+292: 11 6 16 20
+```
+
+```output
+part1: 3749
+part2: 11387
+```
+
+#### 2015 day 9: All in a Single Night
+
+Santa visits every town exactly once and may start and end anywhere. Find the shortest and the
+longest route. A map of roads holds the distances, and `For every order` tries every route:
+`the places of towns` lists the towns, and `For every window leg of 2` walks a route town by town.
+
+```gingerbread
+This is the tale of day 9, 2015.
+The elves unwrapped the gifts as lines called rows.
+A map of roads called towns.
+For each row in rows:
+    Read row as "{here} to {there} = {miles}".
+    Add a road from here to there of length miles both ways to towns.
+A list called routes.
+For every order tour of the places of towns:
+    Let trip be 0.
+    For every window leg of 2 in tour:
+        Increase trip by the length of road from leg at 0 to leg at 1 in towns.
+    Put trip into routes.
+
+Part one:
+    Santa receives a star for the least of routes.
+
+Part two:
+    Santa receives a star for the greatest of routes.
+```
+
+```input
+London to Dublin = 464
+London to Belfast = 518
+Dublin to Belfast = 141
+```
+
+```output
+part1: 605
+part2: 982
 ```
 
 #### 2023 day 9: Mirage Maintenance
@@ -1411,6 +1667,531 @@ part1: 55312
 part2: 65601038650482
 ```
 
+#### 2024 day 5: Print Queue
+
+Rules like `47|53` say that page 47 must be printed before page 53. Part one adds up the middle page
+of each update that already follows the rules; part two puts the other updates in order and adds up
+their middle pages. For each update, a map of roads holds the rules between its own pages, and
+`the order of before by dependencies` gives the right order.
+
+```gingerbread
+This is the tale of day 5, 2024.
+The elves unwrapped the gifts as blocks called sections.
+Let rules be sections at 0 read as number lines.
+Let updates be sections at 1 read as number lines.
+
+To ordered pages of update:
+    A map of roads called before.
+    For each earlier and later in rules:
+        If earlier is in update and later is in update:
+            Add a road from earlier to later to before.
+    Report the order of before by dependencies.
+
+Part one:
+    Let found be 0.
+    For each update in updates:
+        If ordered pages of update is update:
+            Increase found by update at (the size of update divided by 2).
+    Santa receives a star for found.
+
+Part two:
+    Let found be 0.
+    For each update in updates:
+        Let fixed be ordered pages of update.
+        If fixed is not update:
+            Increase found by fixed at (the size of fixed divided by 2).
+    Santa receives a star for found.
+```
+
+```input
+47|53
+97|13
+97|61
+97|47
+75|29
+61|13
+75|53
+29|13
+97|29
+53|29
+61|53
+97|53
+61|29
+47|13
+75|47
+97|75
+47|61
+75|61
+47|29
+75|13
+53|13
+
+75,47,61,53,29
+97,61,53,29,13
+75,29,13
+75,97,47,61,53
+61,13,29
+97,13,75,29,47
+```
+
+```output
+part1: 143
+part2: 123
+```
+
+#### 2017 day 12: Digital Plumber
+
+Each line says which programs a program talks to through pipes, both ways. Part one counts the
+programs that program 0 can reach; part two counts the separate groups. The roads go into a map, for
+a [search](#roads-as-a-search-space) without a next-states block, and into a family, for counting
+groups.
+
+```gingerbread
+This is the tale of day 12, 2017.
+The elves unwrapped the gifts as number lines called rows.
+A map of roads called pipes.
+A family called villages.
+For each row in rows:
+    For each other in the rest of row:
+        Add a road from the first of row to other both ways to pipes.
+        Join the first of row and other in villages.
+
+Part one:
+    Search pipes for every reachable state, called reached:
+        Starting from 0.
+    Santa receives a star for the size of reached.
+
+Part two:
+    Santa receives a star for the number of groups in villages.
+```
+
+```input
+0 <-> 2
+1 <-> 1
+2 <-> 0, 3, 4
+3 <-> 2, 4
+4 <-> 2, 3, 6
+5 <-> 6
+6 <-> 4, 5
+```
+
+```output
+part1: 6
+part2: 2
+```
+
+#### 2025 day 8: Playground
+
+Junction boxes hang in 3D space. Connect the closest pairs of boxes with lights, one pair after
+another; connected boxes form circuits. Part one connects the 10 closest pairs and multiplies the
+sizes of the three largest circuits. Part two keeps connecting until all boxes form one circuit, and
+multiplies the X coordinates of the last pair. `For every pair` makes every link, and a family keeps
+the circuits. The boxes become tuples, so the family can hold them, and the squared distance is
+enough to sort the links.
+
+```gingerbread
+This is the tale of day 8, 2025.
+The elves unwrapped the gifts as number lines called rows.
+Let boxes be the list of (r at 0, r at 1, r at 2) for each r in rows.
+A list called links.
+For every pair a and b in boxes:
+    Let gap be the sum of (p minus q) times (p minus q) for each p and q in a paired with b.
+    Put (gap, a, b) into links.
+Let ranked be links sorted.
+
+Part one:
+    Note: the example joins the 10 closest pairs, a real input 1000.
+    Let circuits be boxes as a family.
+    For each link in the first 10 of ranked:
+        Unpack link into gap, a and b.
+        Join a and b in circuits.
+    Let sizes be (the list of the size of g for each g in the groups of circuits) sorted descending.
+    Santa receives a star for the product of the first 3 of sizes.
+
+Part two:
+    Let circuits be boxes as a family.
+    Let apart be the size of boxes.
+    For each link in ranked:
+        Unpack link into gap, a and b.
+        If not a and b are related in circuits:
+            Join a and b in circuits.
+            Decrease apart.
+            If apart is 1:
+                Santa receives a star for a at 0 times b at 0.
+```
+
+```input
+162,817,812
+57,618,57
+906,360,560
+592,479,940
+352,342,300
+466,668,158
+542,29,236
+431,825,988
+739,650,466
+52,470,668
+216,146,977
+819,987,18
+117,168,530
+805,96,715
+346,949,466
+970,615,88
+941,993,340
+862,61,35
+984,92,344
+425,690,689```
+
+```output
+part1: 40
+part2: 25272
+```
+
+#### 2018 day 9: Marble Mania
+
+Elves take turns placing numbered marbles in a circle. Normally a marble goes in one place further
+on; a marble whose number is a multiple of 23 is kept instead, together with the marble 7 places
+back, and both count as points. What is the winner's score? A garland turns to the right spot in one
+step. The input is the puzzle's list of example games, each line the number of players and the last
+marble. Part two plays with 100 times as many marbles; the puzzle gives no answers for the examples,
+so those come from a separate Python solution.
+
+```gingerbread
+This is the tale of day 9, 2018.
+The elves unwrapped the gifts as number lines called games.
+
+To high score for players and marbles:
+    A garland called circle holds 0.
+    A ledger called scores with default 0.
+    For every marble from 1 to marbles:
+        If marble modulo 23 is 0:
+            Rotate circle by 7.
+            Take prize from the back of circle.
+            Increase scores at (marble modulo players) by marble plus prize.
+            Rotate circle by -1.
+        Otherwise:
+            Rotate circle by -1.
+            Put marble into circle.
+    Report the greatest of the values of scores.
+
+Part one:
+    Santa receives a star for the list of high score for g at 0 and g at 1 for each g in games.
+
+Part two:
+    Santa receives a star for the list of high score for g at 0 and g at 1 times 100 for each g in games.
+```
+
+```input
+9 players; last marble is worth 25 points
+10 players; last marble is worth 1618 points
+13 players; last marble is worth 7999 points
+17 players; last marble is worth 1104 points
+21 players; last marble is worth 6111 points
+30 players; last marble is worth 5807 points
+```
+
+```output
+part1: [32, 8317, 146373, 2764, 54718, 37305]
+part2: [22563, 74765078, 1406506154, 20548882, 507583214, 320997431]
+```
+
+#### 2022 day 20: Grove Positioning System
+
+Mix a list of numbers: each number, in its original order, moves forward or back in a circle by its
+own value. Then add up the numbers 1000, 2000 and 3000 places after the 0. Part two multiplies every
+number by a key and mixes 10 times. A garland makes a move three rotations: bring the number to the
+front, take it out, turn the rest by its value, and put it back.
+
+```gingerbread
+This is the tale of day 20, 2022.
+The elves unwrapped the gifts as numbers called message.
+
+To grove sum of values and rounds:
+    Note: tag each number with its place in the message, as the same number can come twice.
+    A list called tagged.
+    For each v at i in values:
+        Put (i, v) into tagged.
+    Let ring be tagged as a garland.
+    Repeat rounds times:
+        For each item in tagged:
+            Rotate ring by negative the position of item in ring.
+            Take moving from ring.
+            Rotate ring by negative (item at 1).
+            Put moving at the front of ring.
+    Let numbers-now be the list of item at 1 for each item in ring.
+    Let origin be the position of 0 in numbers-now.
+    Report the sum of numbers-now at ((origin plus k) modulo the size of ring) for each k in [1000, 2000, 3000].
+
+Part one:
+    Santa receives a star for grove sum of message and 1.
+
+Part two:
+    Let decrypted be the list of v times 811589153 for each v in message.
+    Santa receives a star for grove sum of decrypted and 10.
+```
+
+```input
+1
+2
+-3
+3
+-2
+0
+4
+```
+
+```output
+part1: 3
+part2: 1623178306
+```
+
+#### 2020 day 11: Seating System
+
+People sit down and get up in a waiting area until nothing changes. An empty seat fills when no
+occupied seat is near; an occupied seat empties when too many are. In part one, near means the eight
+neighbours and too many means 4; in part two it means the first seat seen in each of the eight
+directions, and 5. `Repeat until grid stops changing:` runs the rounds. Each round looks at a copy of
+the grid from before the round, so all seats change at once.
+
+```gingerbread
+This is the tale of day 11, 2020.
+The elves unwrapped the gifts as a floorplan called hall.
+
+To busy seats from spot, grid as a floorplan and far:
+    Note: how many occupied seats someone on spot sees, next to them or (if far) along each line.
+    Let busy be 0.
+    For each heading in every direction:
+        Let look be spot moved heading.
+        While far and look is inside grid and grid shows "." at look:
+            look is now look moved heading.
+        If look is inside grid and grid shows "#" at look:
+            Increase busy.
+    Report busy.
+
+To settled seats of grid as a floorplan, far and crowd:
+    Repeat until grid stops changing:
+        Let old be a copy of grid.
+        For each spot in the places in old:
+            Let busy be busy seats from spot, old and far.
+            If old shows "L" at spot and busy is 0:
+                grid at spot is now "#".
+            Otherwise if old shows "#" at spot and busy is at least crowd:
+                grid at spot is now "L".
+    Report the size of the places in grid showing "#".
+
+Part one:
+    Santa receives a star for settled seats of hall, no and 4.
+
+Part two:
+    Santa receives a star for settled seats of hall, yes and 5.
+```
+
+```input
+L.LL.LL.LL
+LLLLLLL.LL
+L.L.L..L..
+LLLL.LL.LL
+L.LL.LL.LL
+L.LLLLL.LL
+..L.L.....
+LLLLLLLLLL
+L.LLLLLL.L
+L.LLLLL.LL
+```
+
+```output
+part1: 37
+part2: 26
+```
+
+#### 2023 day 14: Parabolic Reflector Dish
+
+Round rocks `O` roll on a dish until they hit a cube rock `#` or the edge. Part one tilts the dish
+north and adds up the load: each rock counts as many as there are rows from it to the south edge,
+itself included. Part two runs a billion spin cycles (north, west, south, east). Tilting north and
+then turning the grid right four times is one spin cycle, and `skipping cycles in dish` jumps over
+the repeats.
+
+```gingerbread
+This is the tale of day 14, 2023.
+The elves unwrapped the gifts as a floorplan called dish.
+
+To tilt north on grid as a floorplan:
+    For every col below the width of grid:
+        Let free be 0.
+        For every row below the height of grid:
+            If grid shows "#" at (row, col):
+                free is now row plus 1.
+            Otherwise if grid shows "O" at (row, col):
+                grid at (row, col) is now ".".
+                grid at (free, col) is now "O".
+                Increase free.
+
+To load on grid as a floorplan:
+    Report the sum of the height of grid minus spot at 0 for each spot in the places in grid showing "O".
+
+Part one:
+    Tilt north on dish.
+    Santa receives a star for load on dish.
+
+Part two:
+    Repeat 1000000000 times, skipping cycles in dish:
+        Repeat 4 times:
+            Tilt north on dish.
+            dish is now dish turned right.
+    Santa receives a star for load on dish.
+```
+
+```input
+O....#....
+O.OO#....#
+.....##...
+OO.#O....O
+.O.....O#.
+O.#..O.#.#
+..O..#O..O
+.......O..
+#....###..
+#OO..#....
+```
+
+```output
+part1: 136
+part2: 64
+```
+
+#### 2023 day 18: Lavaduct Lagoon
+
+A dig plan steers a digger with directions and step counts, around a closed loop. How many squares
+does the lagoon hold, the trench included? In part two, the real distance and direction hide in the
+hex colour code. The corners make a polygon: the inner points plus the length of the trench count
+every square, even when the numbers are huge.
+
+```gingerbread
+This is the tale of day 18, 2023.
+The elves unwrapped the gifts as lines called plan.
+
+To lagoon of moves as a list:
+    Note: corners of the trench, plus how long the trench is; Pick's theorem adds the inside.
+    Let spot be (0, 0).
+    A list called corners.
+    Let trench be 0.
+    For each letter and steps in moves:
+        spot is now spot moved the direction called letter by steps.
+        Put spot into corners.
+        Increase trench by steps.
+    Report the inner points of polygon corners plus trench.
+
+Part one:
+    A list called moves.
+    For each row in plan:
+        Read row as "{letter} {steps} ({_})".
+        Put (letter, steps) into moves.
+    Santa receives a star for lagoon of moves.
+
+Part two:
+    A list called moves.
+    For each row in plan:
+        Note: the colour looks like (#70c710): five hex digits of steps, then the direction.
+        Let colour be the last of the words of row.
+        Let steps be 0.
+        For each c in items 2 to 6 of colour:
+            steps is now steps times 16 plus the position of c in "0123456789abcdef".
+        Let letter be "RDLU" at the digit of colour at 7.
+        Put (letter, steps) into moves.
+    Santa receives a star for lagoon of moves.
+```
+
+```input
+R 6 (#70c710)
+D 5 (#0dc571)
+L 2 (#5713f0)
+D 2 (#d2c081)
+R 2 (#59c680)
+D 2 (#411b91)
+L 5 (#8ceee2)
+U 2 (#caa173)
+L 1 (#1b58a2)
+U 2 (#caa171)
+R 2 (#7807d2)
+U 3 (#a77fa3)
+L 2 (#015232)
+U 2 (#7a21e3)
+```
+
+```output
+part1: 62
+part2: 952408144115
+```
+
+#### 2024 day 18: RAM Run
+
+Bytes fall onto a small memory grid, one per line, and block their square. Part one finds the fewest
+steps from the top-left to the bottom-right corner after the first 12 bytes; part two finds the first
+byte that cuts the way off. A search in a recipe answers "how far after N bytes?", and
+`the smallest k … where … is nothing` finds the first N that blocks it by binary search. The places
+here are `(x, y)` pairs, which `moved` handles just like `(row, col)`.
+
+```gingerbread
+This is the tale of day 18, 2024.
+The elves unwrapped the gifts as lines called falling.
+Note: the example's memory goes from 0 to 6, and its part one drops 12 bytes; a real input uses 70 and 1024.
+Let edge be 6.
+Let drops be the list of the whole numbers in row for each row in falling.
+
+To escape with amount:
+    Let fallen be the set of (d at 0, d at 1) for each d in the first amount of drops.
+    Search fallen for the shortest way, called walk:
+        A state is a place.
+        Starting from (0, 0).
+        The next states are:
+            For each heading in the four directions:
+                Go to place moved heading.
+        Only where place at 0 is between 0 and edge and place at 1 is between 0 and edge and place is not in fallen.
+        Stop when place is (edge, edge).
+    Report walk.
+
+Part one:
+    Santa receives a star for escape with 12.
+
+Part two:
+    Let blocked be the smallest k from 1 to the size of falling where escape with k is nothing.
+    Santa receives a star for falling at (blocked minus 1).
+```
+
+```input
+5,4
+4,2
+4,5
+3,0
+2,1
+6,3
+2,4
+1,5
+0,6
+3,3
+2,6
+5,1
+1,2
+5,5
+2,5
+6,5
+1,4
+0,4
+6,4
+1,1
+6,1
+1,0
+0,5
+1,6
+2,0
+```
+
+```output
+part1: 22
+part2: 6,1
+```
+
 #### 2023 day 17: Clumsy Crucible
 
 The [cheapest way](#the-cheapest-way) search from the Searching chapter, now with part two: an ultra
@@ -1582,7 +2363,8 @@ The elves unwrapped the gifts as a floorplan called grid.
   list of characters, and `grid at (row, col)` reads one place. See [Floorplans](#floorplans) for
   places, directions and neighbors.
 * `numbers` and `the numbers in` read a `-` right before digits as a minus sign, so `"11-22"` gives
-  `11` and `-22`. For ranges like that, split the string first: `"11-22" split by "-"`.
+  `11` and `-22`. For ranges like that, use [`the whole numbers in`](#strings), which gives `11` and
+  `22`.
 
 **Inputs with sections.** `EXPR read as FORMAT` reads one block (or a string) again, in any format:
 
@@ -1794,11 +2576,178 @@ Repeat forever:
 * `from … to` includes both ends.
 * For a ledger or a tally, `For each k in l:` loops over the keys and `For each k and v in l:` over
   keys and values.
-* Pairs, groups, orders, choices, windows, `Repeat until NAME stops changing:` and cycle skipping
-  come in M4.
 
-Worked examples: [primes below N](#primes-below-n), [2023 day 4](#2023-day-4-scratchcards) and [2025
-day 6](#2025-day-6-trash-compactor).
+**Combinatoric loops.** `For every` also goes over the pairs, groups, orders and choices you can make
+from a list, and over its windows:
+
+```gingerbread
+Let guests be ["Ada", "Bo", "Cy"].
+For every pair a and b in guests:
+    The elves whisper a, "greets", b.
+For every group trio of 3 in [1, 2, 3, 4]:
+    The elves whisper trio.
+For every order o of "abc":
+    The elves whisper o joined by "".
+For every choice ops of 2 from ["+", "*"]:
+    The elves whisper ops.
+For every choice cut from ["S", "L"] and colour from ["red", "green"]:
+    The elves whisper cut, colour.
+For every window w of 3 in [1, 2, 3, 4, 5]:
+    The elves whisper w, the sum of w.
+```
+
+```input
+x
+```
+
+```output
+Ada greets Bo
+Ada greets Cy
+Bo greets Cy
+(1, 2, 3)
+(1, 2, 4)
+(1, 3, 4)
+(2, 3, 4)
+abc
+acb
+bac
+bca
+cab
+cba
+('+', '+')
+('+', '*')
+('*', '+')
+('*', '*')
+S red
+S green
+L red
+L green
+(1, 2, 3) 6
+(2, 3, 4) 9
+(3, 4, 5) 12
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `For every pair a and b in guests:` | `for a, b in itertools.combinations(guests, 2):` |
+| `For every group trio of 3 in [1, 2, 3, 4]:` | `for trio in itertools.combinations([1, 2, 3, 4], 3):` |
+| `For every order o of "abc":` | `for o in itertools.permutations("abc"):` |
+| `For every choice ops of 2 from ["+", "*"]:` | `for ops in itertools.product(["+", "*"], repeat=2):` |
+| `For every choice cut from ["S", "L"] and colour from ["red", "green"]:` | `for cut, colour in itertools.product(["S", "L"], ["red", "green"]):` |
+| `For every window w of 3 in [1, 2, 3, 4, 5]:` | `for w in zip(*([1, 2, 3, 4, 5][k:] for k in range(3))):` |
+
+* A **pair** or a **group** takes items from different positions, each set once, in list order: no
+  `(Bo, Ada)` after `(Ada, Bo)`, and never `(Ada, Ada)`. A group is a tuple, so `the sum of trio`
+  and `trio at 0` work on it.
+* An **order** is every way to line up all the items.
+* A **choice of N from** a list picks N times, and may pick the same item again, like the digits of
+  a combination lock. `For every choice A from XS and B from YS:` picks one from each list.
+* A **window of N** is N neighbours in a row. It is the loop form of
+  [`the windows of N in xs`](#values-from-collections).
+* The counts grow fast: 10 items have 45 pairs, but 3,628,800 orders.
+
+Worked examples: [primes below N](#primes-below-n), [2023 day 4](#2023-day-4-scratchcards), [2025
+day 6](#2025-day-6-trash-compactor), and for the combinatoric loops [2021 day
+1](#2021-day-1-sonar-sweep), [2020 day 1](#2020-day-1-report-repair), [2024 day
+7](#2024-day-7-bridge-repair) and [2015 day 9](#2015-day-9-all-in-a-single-night).
+
+### Loops over states
+
+Some puzzles change a state over and over: until it settles, or a billion times. Two loops do the
+bookkeeping for you:
+
+* `Repeat until NAME stops changing:` runs its block again and again, until one whole pass leaves
+  `NAME` as it was before the pass.
+* `Repeat N times, skipping cycles in NAME:` runs its block N times. As soon as `NAME` comes back to
+  a state it had before, the loop knows the rest just repeats, and jumps over all the whole rounds of
+  that cycle. So a billion turns take a moment.
+
+The digital root of a number adds up its digits until one digit is left. A sign over the workshop
+shows a word that moves one letter to the right every turn; where is it after a billion turns?
+
+```gingerbread
+The elves unwrapped the gifts as numbers called values.
+
+To digital root of n:
+    Repeat until n stops changing:
+        n is now the sum of the digits of n.
+    Report n.
+
+Part one:
+    For each n in values:
+        The elves whisper n, "->", digital root of n.
+    Santa receives a star for the sum of digital root of n for each n in values.
+
+Part two:
+    Let word be "garland".
+    Repeat 1000000000 times, skipping cycles in word:
+        word is now (the last of word) plus (the first 6 of word).
+    Santa receives a star for word.
+```
+
+```input
+9875
+42
+7
+```
+
+```output
+9875 -> 2
+42 -> 6
+7 -> 7
+part1: 15
+part2: arlandg
+```
+
+The first loop keeps a copy of `n` from before each pass:
+
+```python
+        n_before = None
+        while n != n_before:
+            n_before = n
+```
+
+The second one remembers each state it has seen, and at which turn:
+
+```python
+    word_seen = {}
+    word_i = 0
+    while word_i < 1000000000:
+        word_key = freeze(word)
+        if word_seen is not None and word_key in word_seen:
+            word_cycle = word_i - word_seen[word_key]
+            word_i += (1000000000 - word_i) // word_cycle * word_cycle
+            word_seen = None
+            continue
+        if word_seen is not None:
+            word_seen[word_key] = word_i
+        word_i += 1
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Repeat until n stops changing:` | `while n != n_before:` |
+| `Repeat 1000000000 times, skipping cycles in word:` | `while word_i < 1000000000:` |
+
+* The word has 7 letters, so it is back to `garland` after 7 turns. There the loop notices the
+  cycle, jumps over all the whole rounds of 7 that fit, and runs only the 6 turns that are left (a
+  billion is 6 more than a multiple of 7).
+* `Skip.` ends the current pass early and starts the next one; `Stop.` leaves the loop.
+* The copy from before the pass is made to fit the kind: a floorplan copies its rows, a list, stocking,
+  ledger or tally is copied with `.copy()`, a number or text is kept as it is, and a map of roads gets
+  a deep copy. A family can't be compared, so `Repeat until` on a family is an error.
+* **The block of a cycle-skipping loop must only change `NAME`, and only depend on `NAME`.** If it
+  also counts something, or reads a value that changes, jumping ahead gives a wrong answer. Put
+  everything that changes into the state, for example as a tuple.
+* The loops use names that start with `NAME`: `NAME-before`, `NAME-seen`, `NAME-i`, `NAME-key` and
+  `NAME-cycle` (in Python `NAME_before`, …). Don't use those spellings for your own names.
+* `freeze` turns the state into something Python can remember, as for a
+  [remembering recipe](#frozen-values).
+
+Worked examples: [2020 day 11](#2020-day-11-seating-system) (until the seats settle) and [2023 day
+14](#2023-day-14-parabolic-reflector-dish) (a billion spin cycles).
 
 ### Lists
 
@@ -1920,8 +2869,8 @@ For each c and n in letters:
 * `Put`, `Remove`, `Count` and `For each k and v in` depend on what a name is. `gb` knows it from
   the sentence that created the name (`A stocking called …`, `… as a tally`, a list literal). If it
   can't tell, it asks you: see [Errors](#errors-and-how-to-fix-them).
-* Sacks (stacks), chimneys (queues), workshops (priority queues) and spans follow below. Garlands,
-  families (union-find) and maps of roads come in M4.
+* Sacks (stacks), chimneys (queues), garlands (rotating lists), workshops (priority queues), spans,
+  families (union-find) and maps of roads (graphs) follow below.
 
 Worked examples: [word frequency](#word-frequency), [2024 day 1](#2024-day-1-historian-hysteria),
 [2023 day 7](#2023-day-7-camel-cards) and [2025 day 7](#2025-day-7-laboratories).
@@ -1989,6 +2938,99 @@ Let line-up be [4, 5] as a chimney.
 | `[4, 5] as a chimney` | `deque([4, 5])` |
 
 Worked examples: [hot potato](#hot-potato-with-a-chimney).
+
+### Garlands (rotating lists)
+
+A garland is a ring of items that you can turn. In Python it is a `collections.deque`, like a
+chimney, so both ends are fast, and `Rotate` turns the whole ring in one step.
+
+```gingerbread
+A garland called ring holds 1, 2, 3, 4, 5.
+A garland called empty-ring.
+Rotate ring by 2.
+The elves whisper ring as a list.
+Rotate ring by -1.
+Put 6 into ring.
+Put 0 at the front of ring.
+Take bead from ring.
+Take tail from the back of ring.
+The elves whisper ring as a list, bead, tail.
+Let letters be "abc" as a garland.
+The elves whisper the first of ring, ring at 2, the position of 3 in ring, the size of letters.
+```
+
+```input
+x
+```
+
+```output
+[4, 5, 1, 2, 3]
+[5, 1, 2, 3, 4] 0 6
+5 2 3 3
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A garland called ring holds 1, 2, 3, 4, 5.` | `ring = deque([1, 2, 3, 4, 5])` |
+| `A garland called empty-ring.` | `empty_ring = deque()` |
+| `Rotate ring by 2.` | `ring.rotate(2)` |
+| `Rotate ring by -1.` | `ring.rotate(-1)` |
+| `Put 6 into ring.` | `ring.append(6)` |
+| `Put 0 at the front of ring.` | `ring.appendleft(0)` |
+| `Take bead from ring.` | `bead = ring.popleft()` |
+| `Take tail from the back of ring.` | `tail = ring.pop()` |
+| `"abc" as a garland` | `deque("abc")` |
+| `the position of 3 in ring` | `ring.index(3)` |
+
+* `Rotate ring by N.` moves every item N places towards the back; the last N items come round to
+  the front. A negative N turns the other way: `Rotate ring by -1.` moves the front item to the back.
+* `Take` takes from the front, like a chimney. `Put` adds at the back.
+* `ring at I`, `the first of ring` and `the position of X in ring` read a garland like a list.
+
+A counting-out rhyme: the elves stand in a ring and count to 3, and whoever is counted 3 leaves the
+ring. Turning the ring by `1 minus beat` brings that elf to the front:
+
+```gingerbread
+The elves unwrapped the gifts as lines called names.
+
+To last standing of players and beat:
+    Let ring be players as a garland.
+    While the size of ring is more than 1:
+        Rotate ring by 1 minus beat.
+        Take out from ring.
+        The elves whisper out, "leaves".
+    Report the first of ring.
+
+Part one:
+    Santa receives a star for last standing of names and 3.
+
+Part two:
+    Let lights be "*..*.." as a garland.
+    Rotate lights by 2.
+    Santa receives a star for lights joined by "".
+```
+
+```input
+Alabaster
+Bushy
+Pepper
+Shinny
+Sugarplum
+```
+
+```output
+Pepper leaves
+Alabaster leaves
+Sugarplum leaves
+Bushy leaves
+part1: Shinny
+part2: ..*..*
+```
+
+Worked examples: [2018 day 9](#2018-day-9-marble-mania) and [2022 day
+20](#2022-day-20-grove-positioning-system).
 
 ### Workshops (priority queues)
 
@@ -2106,8 +3148,8 @@ Part one counts the IDs inside some range; part two counts every ID the ranges c
 The elves unwrapped the gifts as blocks called sections.
 A list called ranges.
 For each line in sections at 0:
-    Unpack line split by "-" into lo and hi.
-    Put the span from the number in lo to the number in hi into ranges.
+    Unpack the whole numbers in line into lo and hi.
+    Put the span from lo to hi into ranges.
 Let ids be sections at 1 read as numbers.
 
 Part one:
@@ -2140,10 +3182,204 @@ part1: 3
 part2: 14
 ```
 
-The ranges are split by `"-"` first because `the numbers in "3-5"` would read `-5` as a negative
-number.
+The ranges are read with `the whole numbers in`, because `the numbers in "3-5"` would read `-5` as a
+negative number.
 
 Worked examples: [2023 day 5](#2023-day-5-if-you-give-a-seed-a-fertilizer).
+
+### Families (union-find)
+
+A family keeps track of groups: `Join a and b` puts a and b, and everyone already grouped with
+either of them, into one group. It answers "are these two connected?" and "how many groups are
+there?" quickly, even for thousands of items. In Python it is a small helper class, `Family`.
+
+```gingerbread
+A family called circuits.
+Join 1 and 2 in circuits.
+Join 3 and 2 in circuits.
+Join 7 and 8 in circuits.
+A family called loners holds 4, 5.
+Let pals be [10, 11] as a family.
+Let same be 1 and 3 are related in circuits.
+Let apart be 1 and 7 are related in circuits.
+The elves whisper same, apart.
+The elves whisper the groups of circuits, the number of groups in circuits.
+If not 1 and 7 are related in circuits:
+    The elves whisper "1 and 7 are in different circuits".
+The elves whisper the number of groups in loners, the number of groups in pals.
+```
+
+```input
+x
+```
+
+```output
+True False
+[{1, 2, 3}, {8, 7}] 2
+1 and 7 are in different circuits
+2 2
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A family called circuits.` | `circuits = Family()` |
+| `Join 1 and 2 in circuits.` | `circuits.join(1, 2)` |
+| `A family called loners holds 4, 5.` | `loners = Family([4, 5])` |
+| `[10, 11] as a family` | `Family([10, 11])` |
+| `1 and 3 are related in circuits` | `circuits.find(1) == circuits.find(3)` |
+| `not 1 and 7 are related in circuits` | `circuits.find(1) != circuits.find(7)` |
+| `the groups of circuits` | `circuits.groups()` |
+| `the number of groups in circuits` | `len(circuits.groups())` |
+
+* `Join` adds items the family doesn't know yet. `holds` and `as a family` add items that start
+  in a group of their own, so `loners` has 2 groups.
+* `the groups of f` is a list of stockings (sets). A set prints in Python's own order, here
+  `{8, 7}`, so sort before you print or compare.
+* To say "not related", put `not` in front: `If not a and b are related in f:`.
+* Items must be values Python can put in a set: numbers, texts, places and other tuples, not lists.
+  Turn a list into a tuple first, as in [2025 day 8](#2025-day-8-playground).
+
+Friends of friends: each line says that two people know each other. Part one counts the circles of
+people who are connected, part two finds the largest circle.
+
+```gingerbread
+The elves unwrapped the gifts as lines called friendships.
+A family called circles.
+For each row in friendships:
+    Unpack the words of row into a and b.
+    Join a and b in circles.
+
+Part one:
+    If "Ada" and "Eve" are related in circles:
+        The elves whisper "Ada and Eve can share a secret".
+    If not "Ada" and "Gus" are related in circles:
+        The elves whisper "Ada and Gus have never met".
+    Santa receives a star for the number of groups in circles.
+
+Part two:
+    Santa receives a star for the greatest of the size of g for each g in the groups of circles.
+```
+
+```input
+Ada Bo
+Cy Dee
+Bo Eve
+Fay Gus
+Dee Fay
+Hal Hal
+```
+
+```output
+Ada and Eve can share a secret
+Ada and Gus have never met
+part1: 3
+part2: 4
+```
+
+Worked examples: [2017 day 12](#2017-day-12-digital-plumber) and [2025 day 8](#2025-day-8-playground).
+
+### Maps of roads (graphs)
+
+A map of roads holds places and the roads between them, each with a length. In Python it is a
+`defaultdict(dict)`: `r[a][b]` is the length of the road from `a` to `b`.
+
+```gingerbread
+A map of roads called steps.
+Add a road from "socks" to "shoes" to steps.
+Add a road from "pants" to "shoes" to steps.
+Add a road from "pants" to "belt" of length 2 to steps.
+A map of roads called towns.
+Add a road from "Ayr" to "Oban" of length 5 both ways to towns.
+The elves whisper the places of steps, the roads from "pants" in steps.
+The elves whisper the length of road from "pants" to "belt" in steps.
+The elves whisper the order of steps by dependencies.
+The elves whisper the roads from "Oban" in towns.
+For each place and exits in steps:
+    The elves whisper place, exits.
+```
+
+```input
+x
+```
+
+```output
+['socks', 'shoes', 'pants', 'belt'] ['shoes', 'belt']
+2
+['socks', 'pants', 'shoes', 'belt']
+['Ayr']
+socks {'shoes': 1}
+shoes {}
+pants {'shoes': 1, 'belt': 2}
+belt {}
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `A map of roads called steps.` | `steps = defaultdict(dict)` |
+| `Add a road from "socks" to "shoes" to steps.` | `steps["socks"]["shoes"] = 1` |
+| `Add a road from "pants" to "belt" of length 2 to steps.` | `steps["pants"]["belt"] = 2` |
+| `Add a road from "Ayr" to "Oban" of length 5 both ways to towns.` | `towns["Oban"]["Ayr"] = 5` |
+| `the places of steps` | `list(steps)` |
+| `the roads from "pants" in steps` | `list(steps["pants"])` |
+| `the length of road from "pants" to "belt" in steps` | `steps["pants"]["belt"]` |
+| `the order of steps by dependencies` | `topo_order(steps)` |
+| `For each place and exits in steps:` | `for place, exits in steps.items():` |
+
+* A road without `of length` has length 1. A road goes one way; add `both ways` for a road back.
+* Every place is a key, also a place that roads only lead to: a one-way road also writes
+  `steps.setdefault("shoes", {})`. So `the places of r` lists them all, in the order they were added.
+* `the roads from A in r` lists the places one road away from A.
+* `For each place and exits in r:` goes over every place and its roads, a ledger from place to length.
+* **`the order of r by dependencies`** lists the places so that every road leads forward: if there
+  is a road from A to B, A comes before B. Places that could go in either order keep the order they
+  were added. If the roads go in a circle, there is no such order, and the program stops with a
+  `ValueError`. `topo_order` is a helper (Kahn's algorithm) that `gb` copies into the file.
+* A map of roads is also a space to [search](#roads-as-a-search-space).
+
+Getting dressed: each line says which piece of clothing must go on before another. Part one finds
+an order that works; part two lists the pieces that nothing has to follow:
+
+```gingerbread
+The elves unwrapped the gifts as lines called rules.
+A map of roads called before.
+For each rule in rules:
+    Read rule as "{earlier} before {later}".
+    Add a road from earlier to later to before.
+
+Part one:
+    Santa receives a star for the order of before by dependencies joined by ", ".
+
+Part two:
+    For each item and exits in before:
+        If exits is empty:
+            The elves whisper item, "can go on last".
+    Santa receives a star for the size of the places of before.
+```
+
+```input
+undershirt before shirt
+socks before boots
+trousers before boots
+shirt before coat
+trousers before belt
+shirt before belt
+belt before coat
+```
+
+```output
+part1: undershirt, socks, trousers, shirt, boots, belt, coat
+boots can go on last
+coat can go on last
+part2: 7
+```
+
+Worked examples: [2024 day 5](#2024-day-5-print-queue) (an order by dependencies), [2015 day
+9](#2015-day-9-all-in-a-single-night) (every order of the places) and [2017 day
+12](#2017-day-12-digital-plumber) (searching the roads).
 
 ### Values from collections
 
@@ -2283,12 +3519,54 @@ Let label be the text of 42.
 | `the digit of "7"` | `int("7")` |
 | `the text of 42` | `str(42)` |
 
+**Whole numbers and one number.** `the numbers in` reads a `-` right before digits as a minus sign.
+For ranges like `11-22`, where the `-` only separates, use `the whole numbers in`: it reads only
+digits. `the number of s` reads the whole text as one number, when you know it is one:
+
+```gingerbread
+For each row in rows:
+    Let signed be the numbers in row.
+    Let unsigned be the whole numbers in row.
+    The elves whisper signed, unsigned.
+Let code be the number of "042".
+Let year be the number of the last of rows.
+The elves whisper code plus 1, year.
+```
+
+```input
+11-22
+x=-3, y=4
+2024
+```
+
+```output
+[11, -22] [11, 22]
+[-3, 4] [3, 4]
+[2024] [2024]
+43 2024
+part1: None
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the numbers in row` | `ints(row)` |
+| `the whole numbers in row` | `[int(x) for x in re.findall(r"\d+", row)]` |
+| `the number of "042"` | `int("042")` |
+| `the number of the last of rows` | `int(rows[-1])` |
+
+* `the whole numbers in "11-22"` is `[11, 22]`, `the numbers in "11-22"` is `[11, -22]`.
+* `the number in s` finds the first number anywhere in a text (`"x=12"` gives 12). `the number of s`
+  needs a text that is just a number (leading zeros and spaces are fine) and stops the program with
+  a `ValueError` otherwise.
+
 For lines with structure, such as `Alice: 3-7` or `mul(2,4)`, use a pattern: `If s matches
 "{a}-{b}":`, `Read s as "…".` and `every match of "mul({a},{b})" in s`. See
 [Reading messy input](#reading-messy-input).
 
-Worked examples: [counting vowels](#counting-vowels), [reversing words](#reversing-words) and
-[palindromes](#palindromes).
+Worked examples: [counting vowels](#counting-vowels), [reversing words](#reversing-words),
+[palindromes](#palindromes), [2025 day 2](#2025-day-2-gift-shop) (`the whole numbers in`) and [2023
+day 1](#2023-day-1-trebuchet) (`the number of`).
 
 ### Output
 
@@ -2893,6 +4171,8 @@ Part one:
         The elves whisper "still inside".
     Otherwise:
         The elves whisper "off the edge".
+    If start moved north is not inside grid:
+        The elves whisper "nothing north of the start".
     grid at start is now "S".
     Show grid.
     Santa receives a star for the count of p in the neighbors of (1, 1) in grid where grid shows "#" at p.
@@ -2913,6 +4193,7 @@ Part one:
 8
 [(-1, 0), (0, 1), (1, 0), (0, -1)] 8
 off the edge
+nothing north of the start
 S#.
 ###
 ..#
@@ -2936,12 +4217,13 @@ part2: None
 | `the four directions` | `[NORTH, EAST, SOUTH, WEST]` |
 | `every direction` | `[NORTH, NORTH_EAST, EAST, SOUTH_EAST, SOUTH, SOUTH_WEST, WEST, NORTH_WEST]` |
 | `corner moved east is inside grid` | `0 <= move(corner, EAST)[0] < len(grid) and 0 <= move(corner, EAST)[1] < len(grid[0])` |
+| `start moved north is not inside grid` | `not (0 <= move(start, NORTH)[0] < len(grid) and 0 <= move(start, NORTH)[1] < len(grid[0]))` |
 | `grid at start is now "S".` | `grid[start[0]][start[1]] = "S"` |
 | `grid shows "#" at p` | `grid[p[0]][p[1]] == "#"` |
 
 * The corners are `top-left`, `top-right`, `bottom-left` and `bottom-right`.
 * `P moved D` takes one step; `P moved D by N` takes N. A move can leave the grid, so check
-  `is inside` before you read the new place. Always move places with `moved`: `P plus D` would glue
+  `is inside` (or `is not inside`) before you read the new place. Always move places with `moved`: `P plus D` would glue
   the two pairs together in Python, so `gb` stops and suggests `P moved D`.
 * `turned left` and `turned right` turn a quarter, as seen from above with north up: `east turned
   left` is `north`.
@@ -3185,7 +4467,7 @@ Part one:
     Repeat forever:
         Put guard into visited.
         Let ahead be guard moved heading.
-        If not ahead is inside lab:
+        If ahead is not inside lab:
             Stop.
         If lab shows "#" at ahead:
             heading is now heading turned right.
@@ -3212,7 +4494,7 @@ part1: 41
 part2: None
 ```
 
-* To test for "outside", write `If not ahead is inside lab:`. There is no `is not inside` form.
+* `If ahead is not inside lab:` tests for "outside": the guard's next step would leave the lab.
 * `heading turned right` turns a direction, because `heading` is not a floorplan.
 
 More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-search) and [2023 day
@@ -3320,6 +4602,9 @@ starts.
   value per field. Inside it the field names are the parts of the current state.
 * **Grid default:** if SPACE is a floorplan and there is no `The next states are:` block, the state
   is one `place`, you step to its four neighbors, and every step costs 1.
+* **Roads default:** if SPACE is a [map of roads](#maps-of-roads-graphs) and there is no
+  `The next states are:` block, the state is one `place`, you follow its roads, and a step costs the
+  road's length (see [roads as a search space](#roads-as-a-search-space)).
 * **`Every step costs …`** and **`Only where …`** look at the next state's fields. `Only where`
   drops the next states that don't fit. `Avoiding "#"` (floorplans only) drops places that show
   `#`.
@@ -3681,6 +4966,77 @@ part2: None
 The path holds the start and the goal, so it is one longer than the number of steps (15). Use
 `the path of NAME` in the same part (or recipe) as the search.
 
+### Roads as a search space
+
+A [map of roads](#maps-of-roads-graphs) can be the SPACE of a search, just like a floorplan. Leave
+out `The next states are:`: the state is the `place` you are at, and the next states are the places
+its roads lead to. `the cheapest way` adds up the lengths of the roads, `the shortest way` counts
+the roads.
+
+The elves deliver from the workshop to the village. Part one finds the cheapest trip in miles, part
+two the trip over the fewest roads:
+
+```gingerbread
+The elves unwrapped the gifts as lines called rows.
+A map of roads called towns.
+For each row in rows:
+    Read row as "{here} to {there} = {miles}".
+    Add a road from here to there of length miles both ways to towns.
+
+Part one:
+    Search towns for the cheapest way, called trip:
+        Starting from "Workshop".
+        Stop when place is "Village".
+        Remembering the path.
+    The elves whisper the path of trip.
+    Santa receives a star for trip.
+
+Part two:
+    Search towns for the shortest way, called hops:
+        Starting from "Workshop".
+        Stop when place is "Village".
+    Santa receives a star for hops.
+```
+
+```input
+Workshop to Village = 20
+Workshop to Mill = 4
+Mill to Bridge = 5
+Bridge to Village = 6
+Mill to Village = 15
+```
+
+```output
+['Workshop', 'Mill', 'Bridge', 'Village']
+part1: 15
+part2: 1
+```
+
+The cheapest way takes the long way round, over the mill and the bridge (4 + 5 + 6 = 15 miles); the
+fewest roads is the direct road, 1. The next states and the cost of a step come from the map:
+
+```python
+    def trip_next_states(place):
+        yield from towns[place]
+```
+
+```python
+            trip_new = trip_cost + towns[trip_state][trip_next]
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Search towns for the cheapest way, called trip:` | `trip_new = trip_cost + towns[trip_state][trip_next]` |
+| `Search towns for the shortest way, called hops:` | `hops_queue.append((hops_next, hops_steps + 1))` |
+
+* `Every step costs …`, `Only where …`, `Stop when …` and `Remembering the path.` work as on a
+  floorplan. `Every step costs` replaces the road lengths.
+* `every reachable state` on a map of roads finds every place you can get to, and `every way`
+  counts the ways (when the roads never lead back).
+* With your own `The next states are:` block, SPACE is only a name again, as in the other searches.
+
+Worked example: [2017 day 12](#2017-day-12-digital-plumber).
+
 ### Search rules
 
 `gb` stops with an error when a search can't give a sensible answer:
@@ -3731,6 +5087,112 @@ day01.gb line 9: A search cannot change tries, which belongs outside it; read th
 More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-search) and [2023 day
 17](#2023-day-17-clumsy-crucible).
 
+## More algorithms
+
+Two more single-sentence algorithms. Each becomes a call to a small helper that `gb` copies into
+the file.
+
+### Binary search
+
+`the smallest N from LO to HI where COND` is the first whole number N between LO and HI (both
+included) for which COND is true, or `nothing` if there is none. It halves the range at each step,
+so a range of a million numbers takes only 20 tests.
+
+How long must the side of a square be to hold N presents? And how many rows does a triangle of
+presents (1 in the top row, 2 in the next, …) need to hold at least 100?
+
+```gingerbread
+The elves unwrapped the gifts as numbers called targets.
+
+Part one:
+    For each goal in targets:
+        Let side be the smallest k from 0 to goal where k times k is at least goal.
+        The elves whisper goal, "needs a square of side", side.
+    Santa receives a star for the smallest n from 1 to 100 where n times n is more than 5000.
+
+Part two:
+    Let rows-needed be the smallest r from 1 to 1000 where r times (r plus 1) divided by 2 is at least 100.
+    Santa receives a star for rows-needed.
+```
+
+```input
+10 16 1000000
+```
+
+```output
+10 needs a square of side 4
+16 needs a square of side 4
+1000000 needs a square of side 1000
+part1: 71
+part2: 14
+```
+
+```python
+        side = smallest_where(0, goal, lambda k: k * k >= goal)
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the smallest k from 0 to goal where k times k is at least goal` | `smallest_where(0, goal, lambda k: k * k >= goal)` |
+| `the smallest r from 1 to 1000 where r times (r plus 1) divided by 2 is at least 100` | `smallest_where(1, 1000, lambda r: r * (r + 1) // 2 >= 100)` |
+
+* **COND must be false up to some N and true from there on**, like "the square is big enough". The
+  search only tests a few numbers, so for a COND that goes back and forth, the answer is wrong.
+* N is a new name that only COND sees. COND may call a recipe, so it can be a whole simulation, as
+  in [2024 day 18](#2024-day-18-ram-run).
+
+Worked example: [2024 day 18](#2024-day-18-ram-run).
+
+### Polygons
+
+`the area of polygon pts` is the area inside a polygon, given by its corners in order, going round
+either way (the shoelace formula). `the inner points of polygon pts` counts the whole-number points
+strictly inside it (Pick's theorem). The corners are pairs of whole numbers, such as places.
+
+A 4 by 4 square has area 16 and 9 points inside it. The input is an L-shaped field, one corner per
+line:
+
+```gingerbread
+The elves unwrapped the gifts as number lines called corners.
+
+Part one:
+    Let square be [(0, 0), (0, 4), (4, 4), (4, 0)].
+    The elves whisper the area of polygon square, the inner points of polygon square.
+    Santa receives a star for the area of polygon corners.
+
+Part two:
+    Santa receives a star for the inner points of polygon corners.
+```
+
+```input
+0 0
+0 4
+2 4
+2 2
+4 2
+4 0
+```
+
+```output
+16 9
+part1: 12
+part2: 5
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the area of polygon square` | `polygon_area(square)` |
+| `the inner points of polygon square` | `inner_points(square)` |
+| `the area of polygon corners` | `polygon_area(corners)` |
+
+* The area of a polygon with whole-number corners can end in a half; `the area of polygon` rounds it
+  down. `the inner points` counts exactly.
+* The points on the edges are not inner points. For puzzles that count squares of a grid, such as
+  a dug-out trench, add the length of the edge: the squares on the edge plus the inner points are
+  all the squares, as in [2023 day 18](#2023-day-18-lavaduct-lagoon).
+
+Worked example: [2023 day 18](#2023-day-18-lavaduct-lagoon).
+
 ## Phrasebook: Python → Gingerbread
 
 | Python | Gingerbread |
@@ -3754,7 +5216,9 @@ More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-s
 | `sorted(xs, key=lambda p: p[1])` | `xs sorted by it at 1` |
 | `list(zip(xs, ys))` | `xs paired with ys` |
 | `re.findall(r"-?\d+", s)` as ints | `the numbers in s` |
-| `int(s)` | `the number in s` (or `the digit of c` for one character) |
+| `re.findall(r"\d+", s)` as ints | `the whole numbers in s` (no minus signs) |
+| `int(s)` | `the number of s` (or `the digit of c` for one character) |
+| `ints(s)[0]` | `the number in s` (the first number anywhere in `s`) |
 | `s.split(",")`, `",".join(...)` | `s split by ","`, `xs joined by ","` |
 | `s.strip()` | `s trimmed` |
 | `a // b`, `a / b`, `a % b` | `a divided by b`, `a divided exactly by b`, `a modulo b` |
@@ -3783,7 +5247,19 @@ More worked examples for this chapter: [a maze](#a-maze-with-the-short-form-of-s
 | `re.findall(r"mul\((\d+),(\d+)\)", s)` | `every match of "mul({a},{b})" in s` (see [the scanning rule](#scanning-for-each-match-of-and-every-match-of)) |
 | `grid[p[0]][p[1]]`, `(p[0] + d[0], p[1] + d[1])` | `grid at p`, `p moved d` (grid a floorplan) |
 | BFS / Dijkstra / flood fill | `Search grid for the shortest way, called steps:` (see [Searching](#searching)) |
-| `itertools.combinations(xs, 2)` | `For every pair a and b in xs:` (coming in M4) |
+| `for a, b in itertools.combinations(xs, 2):` | `For every pair a and b in xs:` |
+| `for g in itertools.combinations(xs, 3):` | `For every group g of 3 in xs:` |
+| `for o in itertools.permutations(xs):` | `For every order o of xs:` |
+| `for c in itertools.product(ops, repeat=3):` | `For every choice c of 3 from ops:` |
+| `for a, b in itertools.product(xs, ys):` | `For every choice a from xs and b from ys:` |
+| `while x != prev: prev = x; ...` | `Repeat until x stops changing:` |
+| a billion rounds with cycle detection | `Repeat 1000000000 times, skipping cycles in x:` |
+| `d = deque(xs)`, `d.rotate(n)` | `Let d be xs as a garland.`, `Rotate d by n.` |
+| union-find | `A family called f.`, `Join a and b in f.`, `a and b are related in f` |
+| `g = defaultdict(dict)`, `g[a][b] = n` | `A map of roads called g.`, `Add a road from a to b of length n to g.` |
+| topological sort | `the order of g by dependencies` (g a map of roads) |
+| binary search for the first `n` where `f(n)` | `the smallest n from lo to hi where f of n` |
+| shoelace formula, Pick's theorem | `the area of polygon pts`, `the inner points of polygon pts` |
 
 ## Errors and how to fix them
 
@@ -3981,21 +5457,26 @@ ValueError: line 4: 'crates: 7; -3' does not match "crates: {low}, {high}"
 Check the text with `The elves whisper …`; often a separator differs (`;` for `,`) or there is an
 extra space. If some lines legitimately differ, use `If … matches` instead.
 
-**Not built yet.** A feature that comes in a later milestone says so:
+**Arithmetic on a span.** `the span from A to B` takes the shortest end it can, so
+`the span from a to a plus n minus 1` would mean `(the span from a to a) plus n minus 1`, which
+crashes when it runs. `gb` stops it while checking:
 
 ```gingerbread-error
-The elves unwrapped the gifts as lines called rows.
+The elves unwrapped the gifts as number lines called rows.
 
 Part one:
-    A garland called ring.
+    Let a be 3.
+    Let n be 4.
+    Let s be the span from a to a plus n minus 1.
+    Santa receives a star for the length of s.
 ```
 
 ```text
-day01.gb line 4: `creating` on a garland (ring) comes in M4
+day01.gb line 6: 'plus' does not work on a span. Put the end in parentheses: the span from A to (B plus N)
 ```
 
-Until then, write that part in Python: edit `dayNN.py` by hand (see
-[the generated dayNN.py](#the-generated-daynnpy-and-dropping-down-to-python)).
+Write `the span from a to (a plus n minus 1)`. Adding to or subtracting from a name that holds a
+span, such as `s plus 1`, gives the same error with "Build a new span instead".
 
 ## The gb command
 
@@ -4026,32 +5507,31 @@ brute-force days. Crashes are still reported as the `.gb` line that caused them.
 `gb` never installs PyPy itself: if uv has no PyPy 3.11, `gb run --pypy` stops with an error.
 Install it once with `uv python install pypy@3.11`.
 
-## Coming later
+## Highlighting in VS Code
 
-These are planned and described in `docs/SPEC.md`. Until they land, `gb` stops with a "comes in M…"
-error, and the examples here are not tested.
+`editors/vscode-gingerbread/` is a small VS Code extension that highlights `.gb` files. To install
+it, link the folder into your VS Code extensions and restart VS Code:
 
-**M4 — remaining algorithms.** Garlands (rotating lists), families (union-find), maps of roads
-(graphs) with topological order; `For every pair a and b in xs:` and other combinatoric loops;
-`Repeat until grid stops changing:`; `Repeat 1000000000 times, skipping cycles in grid:`; binary
-search; polygon area.
-
-```text
-A garland called circle holds 1, 2, 3.
-Rotate circle by 2.
-A family called circuits.
-Join a and b in circuits.
-If a and b are related in circuits:
-    The elves whisper "same circuit".
-A map of roads called r.
-Add a road from "A" to "B" of length 5 both ways to r.
-Let steps be the order of r by dependencies.
-For every pair a and b in xs:
-    The elves whisper a, b.
-Repeat until grid stops changing:
-    Note: change grid here.
-Repeat 1000000000 times, skipping cycles in grid:
-    Note: change grid here.
-Let fewest be the smallest n from 1 to 1000 where n times n is at least goal.
-Let area be the area of polygon corners.
+```sh
+ln -s "$PWD/editors/vscode-gingerbread" ~/.vscode/extensions/gingerbread
 ```
+
+Or package it with `npx @vscode/vsce package --no-dependencies --allow-missing-repository
+--skip-license` (inside the folder) and install the result with
+`code --install-extension gingerbread-0.1.0.vsix`.
+
+It colours reserved words, kind names, directions and corners, strings with their `{name}`
+placeholders, numbers and number words, and the `Santa receives a star for` answer. `Note:` lines
+show as comments, and narrators such as `The elves` are dimmed. Toggle Line Comment adds `Note:`, and
+a new line after a `:` is indented. The grammar is generated from the parser's reserved words with
+`uv run python editors/vscode-gingerbread/generate.py`; after a change to the vocabulary, regenerate
+it, or a test fails.
+
+## What's next
+
+The language itself is complete: everything planned for M1 to M4 is built and described here. The
+first items of M5, the polish milestone, are done too: [highlighting in VS
+Code](#highlighting-in-vs-code) and the [span hint](#errors-and-how-to-fix-them). The rest of M5 is
+smaller improvements found while solving real puzzles. When a puzzle needs something Gingerbread can't say,
+write that part in Python: edit `dayNN.py` by hand (see
+[the generated dayNN.py](#the-generated-daynnpy-and-dropping-down-to-python)).
