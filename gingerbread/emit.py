@@ -116,8 +116,22 @@ BINARY = {
 }
 
 
+#: `==` / `!=` and the identity operator they become when `None` is on either side
+EQUALITY = {"eq": ("==", "is"), "ne": ("!=", "is not")}
+
+
+def _equality(op: str, left: Code, right: Code) -> str:
+    """`left == right` / `left != right`; a comparison with `None` uses `is` / `is not` (PEP 8)."""
+    symbol, identity = EQUALITY[op]
+    if "None" in (left.text, right.text):  # only `nothing` emits a bare `None`; names are lowercase
+        symbol = identity
+    return f"{_paren(left, CMP + 1)} {symbol} {_paren(right, CMP + 1)}"
+
+
 def _binary(op: str, left: Code, right: Code) -> Code:
     """`left op right` with the parentheses Python needs (comparisons never chain by accident)."""
+    if op in EQUALITY:
+        return Code(_equality(op, left, right), CMP)
     symbol, prec = BINARY[op]
     if prec == POW:  # right-associative; the right operand may be unary (`2 ** -1`)
         return Code(f"{_paren(left, ATOM)} ** {_paren(right, UNARY)}", POW)
