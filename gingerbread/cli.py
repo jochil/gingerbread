@@ -169,17 +169,56 @@ def cmd_run(day: Day, args) -> int:
     input_name = f"input_example{args.example}" if args.example is not None else "input"
     if not (day.folder / input_name).is_file():
         raise CliError(f"input file {day.show(day.folder / input_name)} not found")
-    return run_python(day, input_name, trace=args.trace)
+    return run_python(day, input_name, trace=args.trace, pypy=getattr(args, "pypy", False))
 
 
-def run_python(day: Day, input_name: str, trace: bool = False) -> int:
+PYPY = "pypy@3.11"
+
+
+def python_command(day: Day, input_name: str, pypy: bool = False) -> list[str]:
+    """The command that runs dayNN.py on `input_name` (cwd = the day folder).
+
+    `--no-project` because the project pins requires-python >=3.13 and the
+    generated files need only the standard library.
+    """
+    if pypy:
+        return ["uv", "run", "--no-project", "--python", PYPY, day.py.name, input_name]
+    return [sys.executable, day.py.name, input_name]
+
+
+def check_pypy(day: Day) -> None:
+    """Raise CliError unless uv can already provide PyPy 3.11 (nothing is downloaded or installed)."""
+    try:
+        found = subprocess.run(
+            ["uv", "python", "find", "--no-project", PYPY],
+            cwd=day.folder,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        )
+    except FileNotFoundError:
+        raise CliError("--pypy needs uv, but uv was not found on PATH") from None
+    if found.returncode != 0:
+        detail = found.stderr.strip().splitlines()
+        reason = f" ({detail[0].removeprefix('error: ')})" if detail else ""
+        raise CliError(f"uv cannot provide PyPy 3.11{reason}; install it with: uv python install {PYPY}")
+
+
+def run_python(day: Day, input_name: str, trace: bool = False, pypy: bool = False) -> int:
     """Run dayNN.py on `input_name` in the day folder and return its exit code.
 
     Stdout streams live; stderr is captured so a crash can be reported as the
-    `.gb` sentence that caused it (see `report_crash`). `--pypy` (M4) swaps the command.
+    `.gb` sentence that caused it (see `report_crash`). With `pypy`, it runs on
+    PyPy 3.11 through uv, after checking that uv already has PyPy.
     """
-    command = [sys.executable, day.py.name, input_name]
-    child = subprocess.Popen(command, cwd=day.folder, stderr=subprocess.PIPE, text=True, errors="replace")
+    if pypy:
+        check_pypy(day)
+    command = python_command(day, input_name, pypy)
+    try:
+        child = subprocess.Popen(command, cwd=day.folder, stderr=subprocess.PIPE, text=True, errors="replace")
+    except FileNotFoundError:
+        raise CliError(f"could not start {command[0]}") from None
     try:
         _, stderr = child.communicate()
     except KeyboardInterrupt:  # the child got the Ctrl-C too
@@ -249,6 +288,8 @@ def cmd_watch(day: Day, args, sleep=time.sleep, max_polls: int | None = None) ->
     Polls the mtime every POLL_SECONDS (standard library only). `sleep` and
     `max_polls` are seams for tests.
     """
+    if getattr(args, "pypy", False):
+        check_pypy(day)  # fail once, up front, instead of on every save
     last = None
     polls = 0
     try:
@@ -400,6 +441,8 @@ def build_parser() -> argparse.ArgumentParser:
         commands[name].add_argument("--example", type=int, metavar="N", help="run on input_exampleN instead of input")
     commands["run"].add_argument("--trace", action="store_true", help="also show the full Python traceback when dayNN.py crashes")
     commands["watch"].set_defaults(trace=False)
+    for name in ("run", "watch"):
+        commands[name].add_argument("--pypy", action="store_true", help=f"run dayNN.py on PyPy 3.11 via uv ({PYPY})")
     new = sub.add_parser("new", help="create YEAR/dayNN from template.gb with input and examples via aocd, then build")
     new.add_argument("year", type=int)
     new.add_argument("day", type=int)
