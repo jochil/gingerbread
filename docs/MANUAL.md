@@ -880,7 +880,10 @@ Part one:
 ```
 
 ```text
-day01.gb line 4: 'total' is a reserved word and cannot be a name
+day01.gb line 4: 'total' is a reserved word and cannot be a name. Did you mean:
+    "Let NAME be X."
+    "RECIPE of X."
+    "NAME is now X."
 ```
 
 **A name that doesn't exist yet.** `is now`, `Increase`, `Decrease` and `Multiply` change a name, so
@@ -937,7 +940,10 @@ Part one:
 ```
 
 ```text
-day01.gb line 4: I don't know a sentence that starts with 'Print'
+day01.gb line 4: I don't understand "Print the size of rows." Did you mean:
+    "RECIPE of X."
+    "To RECIPE of NAME:"
+    "Put X at the front of NAME."
 ```
 
 **Kind unknown.** `Put`, `Remove`, `Count` and `For each k and v in` need to know whether a name is
@@ -1004,7 +1010,10 @@ Part one:
 ```
 
 ```text
-day01.gb line 4: a generator needs parentheses, e.g. '(EXPR for each NAME in VALUES)', unless it is 'the sum|product|least|greatest|list|set of EXPR for each NAME in VALUES'
+day01.gb line 4: a generator needs parentheses, e.g. '(EXPR for each NAME in VALUES)', unless it is 'the sum|product|least|greatest|list|set of EXPR for each NAME in VALUES'. Did you mean:
+    "Let NAME be X."
+    "For each NAME in VALUES:"
+    "For each match of "PATTERN" in X:"
 ```
 
 **Not built yet.** A feature that comes in a later milestone says so:
@@ -1013,11 +1022,11 @@ day01.gb line 4: a generator needs parentheses, e.g. '(EXPR for each NAME in VAL
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
-    A sack called pile.
+    A garland called ring.
 ```
 
 ```text
-day01.gb line 4: `creating` on a sack (pile) comes in M2
+day01.gb line 4: `creating` on a garland (ring) comes in M4
 ```
 
 Until then, write that part in Python: edit `dayNN.py` by hand (see
