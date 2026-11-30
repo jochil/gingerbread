@@ -13,10 +13,11 @@ Part one:
     Santa receives a star for the sum of the first of reports.
 ```
 
-This manual covers everything that works today: milestone **M1**, plus the parts of **M2** that
-have landed (sacks, chimneys, workshops and spans, `Unpack` and `Swap`, and recipes). Features
-that are planned but not built yet are marked **coming in M2**, **M3** or **M4**, and their examples
-are shown in grey `text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
+This manual covers everything that works today: milestone **M1**, the parts of **M2** that have
+landed (sacks, chimneys, workshops and spans, `Unpack` and `Swap`, and recipes), and the parts of
+**M3** that have landed (floorplan basics and the `Search` block). Features that are planned but
+not built yet are marked **coming in M2**, **M3** or **M4**, and their examples are shown in grey
+`text` blocks. Everything in a `gingerbread` block in this file is tested: it transpiles, and where
 an input is shown, it prints exactly the output shown.
 
 Contents:
@@ -27,10 +28,15 @@ Contents:
 4. [Cheat sheet](#cheat-sheet), including [sacks](#sacks-stacks), [chimneys](#chimneys-queues),
    [workshops](#workshops-priority-queues) and [spans](#spans-inclusive-ranges)
 5. [Recipes](#recipes)
-6. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
-7. [Errors and how to fix them](#errors-and-how-to-fix-them)
-8. [The gb command](#the-gb-command)
-9. [Coming later](#coming-later)
+6. [Floorplans](#floorplans)
+7. [Searching](#searching): [the short form](#the-short-form), [the full block](#the-full-block),
+   [the shortest way](#the-shortest-way), [the cheapest way](#the-cheapest-way),
+   [every reachable state](#every-reachable-state), [every way](#every-way) and
+   [remembering the path](#remembering-the-path)
+8. [Phrasebook: Python → Gingerbread](#phrasebook-python--gingerbread)
+9. [Errors and how to fix them](#errors-and-how-to-fix-them)
+10. [The gb command](#the-gb-command)
+11. [Coming later](#coming-later)
 
 ## Quick start
 
@@ -355,8 +361,8 @@ The elves unwrapped the gifts as a floorplan called grid.
 * `text` is the whole input as one string. `lines` is a list of strings. `blocks` splits on blank
   lines; each block is a list of lines. `numbers` is every integer in the input, in order.
   `number lines` gives one list of integers per line. `a floorplan` is a grid: a list of rows, each a
-  list of characters, and `grid at (row, col)` reads one place. Everything else about grids comes in
-  M3.
+  list of characters, and `grid at (row, col)` reads one place. See [Floorplans](#floorplans) for
+  places, directions and neighbors.
 * `numbers` and `the numbers in` read a `-` right before digits as a minus sign, so `"11-22"` gives
   `11` and `-22`. For ranges like that, split the string first: `"11-22" split by "-"`.
 
@@ -815,7 +821,7 @@ part2: 3
 
 The shortest way from `A` to `D` is `A B C D` (1 + 2 + 1). A place can sit in the queue more than
 once; `If cost is more than best at place: Skip.` drops the stale copies. For searches on grids, the
-`Search` block (coming in M3) writes this loop for you.
+`Search` block writes this loop for you (see [Searching](#searching)).
 
 ### Spans (inclusive ranges)
 
@@ -1316,6 +1322,656 @@ Give each call its own `Let` first, as part two does, or put the call in parenth
 `(mix of 2 and 3) plus mix of 4 and 5` is `mix(2, 3) + mix(4, 5)`. Only the last call of a line may
 go without them.
 
+## Floorplans
+
+`as a floorplan` unwraps the input as a grid: a list of rows, each a list of characters. A **place**
+is a `(row, col)` pair, with row 0 at the top and column 0 on the left. A **direction** is a step
+`(row, col)`: `north` is `(-1, 0)`, `east` `(0, 1)`, `south` `(1, 0)`, `west` `(0, -1)`, and the
+diagonals are `north-east`, `north-west`, `south-east` and `south-west`. In Python they become the
+constants `NORTH`, `EAST`, … at the top of the file.
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called grid.
+
+Part one:
+    Let start be the top-left of grid.
+    Let corner be the bottom-right of grid.
+    The elves whisper the height of grid, the width of grid, corner.
+    Let heading be east.
+    Let ahead be start moved heading.
+    The elves whisper ahead, grid at ahead.
+    The elves whisper start moved south by 2.
+    The elves whisper heading turned left, heading turned right, heading turned around.
+    The elves whisper the neighbors of start in grid.
+    The elves whisper the size of the eight neighbors of (1, 1) in grid.
+    The elves whisper the four directions, the size of every direction.
+    If corner moved east is inside grid:
+        The elves whisper "still inside".
+    Otherwise:
+        The elves whisper "off the edge".
+    grid at start is now "S".
+    Show grid.
+    Santa receives a star for the count of p in the neighbors of (1, 1) in grid where grid shows "#" at p.
+```
+
+```input
+.#.
+###
+..#
+```
+
+```output
+3 3 (2, 2)
+(0, 1) #
+(2, 0)
+(-1, 0) (1, 0) (0, -1)
+[(0, 1), (1, 0)]
+8
+[(-1, 0), (0, 1), (1, 0), (0, -1)] 8
+off the edge
+S#.
+###
+..#
+part1: 3
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `the top-left of grid` | `(0, 0)` |
+| `the bottom-right of grid` | `(len(grid) - 1, len(grid[0]) - 1)` |
+| `the height of grid`, `the width of grid` | `len(grid)`, `len(grid[0])` |
+| `east` | `EAST` |
+| `start moved heading` | `move(start, heading)` |
+| `start moved south by 2` | `move(start, SOUTH, 2)` |
+| `grid at ahead` | `grid[ahead[0]][ahead[1]]` |
+| `heading turned left`, `heading turned right` | `turn_left(heading)`, `turn_right(heading)` |
+| `heading turned around` | `(-heading[0], -heading[1])` |
+| `the neighbors of start in grid` | `neighbors4(grid, start)` |
+| `the eight neighbors of (1, 1) in grid` | `neighbors8(grid, (1, 1))` |
+| `the four directions` | `[NORTH, EAST, SOUTH, WEST]` |
+| `every direction` | `[NORTH, NORTH_EAST, EAST, SOUTH_EAST, SOUTH, SOUTH_WEST, WEST, NORTH_WEST]` |
+| `corner moved east is inside grid` | `0 <= move(corner, EAST)[0] < len(grid) and 0 <= move(corner, EAST)[1] < len(grid[0])` |
+| `grid at start is now "S".` | `grid[start[0]][start[1]] = "S"` |
+| `grid shows "#" at p` | `grid[p[0]][p[1]] == "#"` |
+
+* The corners are `top-left`, `top-right`, `bottom-left` and `bottom-right`.
+* `P moved D` takes one step; `P moved D by N` takes N. A move can leave the grid, so check
+  `is inside` before you read the new place. Always move places with `moved`: `P plus D` would glue
+  the two pairs together in Python, so `gb` stops and suggests `P moved D`.
+* `turned left` and `turned right` turn a quarter, as seen from above with north up: `east turned
+  left` is `north`.
+* `the neighbors of P in grid` are the up to four places next to P, `the eight neighbors` also the
+  diagonal ones. Both leave out places outside the grid, so they are safe to read.
+* `grid shows "#" at P` is a short way to write `grid at P is "#"`.
+* `move`, `turn_left`, `turn_right`, `neighbors4` and `neighbors8` are small helpers that `gb` copies
+  into the file when you use them.
+
+2025 day 4: a roll of paper (`@`) can be taken when fewer than four of its eight neighbors are rolls.
+Part one counts those rolls; part two keeps taking them until none is free.
+
+```gingerbread
+This is the tale of day 4, 2025.
+The elves unwrapped the gifts as a floorplan called shelves.
+
+To find free rolls on grid as a floorplan:
+    A list called free.
+    For every row below the height of grid:
+        For every col below the width of grid:
+            Let spot be (row, col).
+            If grid shows "@" at spot:
+                Let near be the count of n in the eight neighbors of spot in grid where grid shows "@" at n.
+                If near is less than 4:
+                    Put spot into free.
+    Report free.
+
+Part one:
+    Santa receives a star for the size of find free rolls on shelves.
+
+Part two:
+    Let removed be 0.
+    Repeat forever:
+        Let free be find free rolls on shelves.
+        If free is empty:
+            Stop.
+        Increase removed by the size of free.
+        For each spot in free:
+            shelves at spot is now ".".
+    Santa receives a star for removed.
+```
+
+```input
+..@@.@@@@.
+@@@.@.@.@@
+@@@@@.@.@@
+@.@@@@..@.
+@@.@@@@.@@
+.@@@@@@@.@
+.@.@.@.@@@
+@.@@@.@@@@
+.@@@@@@@@.
+@.@.@@@.@.
+```
+
+```output
+part1: 13
+part2: 43
+```
+
+The other grid forms (`the place where grid shows "S"`, `the places in grid`, `grid turned right`,
+`grid flipped`, `the columns of grid` and `the direction called "^"`) are
+[coming in M3](#coming-later).
+
+## Searching
+
+Many puzzles ask for the shortest way through a maze, the cheapest route, every place you can reach,
+or how many ways lead to a goal. Gingerbread has one block for all of them, `Search`. It always
+becomes plain Python: a few small nested functions and one visible loop, which you can read, and
+change in `dayNN.py` if you need to.
+
+### The short form
+
+For a maze on a floorplan, one sentence is enough:
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called maze.
+
+Part one:
+    The shortest way through maze from the top-left of maze to the bottom-right of maze, avoiding "#", is called steps.
+    Santa receives a star for steps.
+```
+
+```input
+S..#....
+.#.#.##.
+.#...#..
+.####.#.
+......#E
+```
+
+```output
+part1: 15
+part2: None
+```
+
+It becomes:
+
+```python
+    def steps_next_states(place):
+        yield from neighbors4(maze, place)
+
+    def steps_allowed(place):
+        return maze[place[0]][place[1]] != "#"
+
+    def steps_is_goal(place):
+        return place == (len(maze) - 1, len(maze[0]) - 1)
+
+    steps_starts = [(0, 0)]
+    steps = None
+    steps_seen = set(steps_starts)
+    steps_queue = deque((s, 0) for s in steps_starts)
+    while steps_queue:
+        steps_state, steps_steps = steps_queue.popleft()
+        if steps_is_goal(steps_state):
+            steps = steps_steps
+            break
+        for steps_next in steps_next_states(steps_state):
+            if steps_next in steps_seen or not steps_allowed(steps_next):
+                continue
+            steps_seen.add(steps_next)
+            steps_queue.append((steps_next, steps_steps + 1))
+```
+
+* `steps` is the number of steps from start to goal, or `nothing` if the goal can't be reached.
+* You move to the four neighbors of a place, never diagonally. `, avoiding "#"` skips the places
+  that show `#`; leave it out to walk everywhere.
+* The short form gives exactly the same Python as the full block below with `Starting from` the
+  start, `Stop when place is` the goal, and `Avoiding "#"` if you wrote it. While searching, the
+  current place is called `place`, so the goal can't use a name called `place`.
+
+### The full block
+
+```text
+Search SPACE for GOAL-KIND, called NAME:
+    A state is FIELD, FIELD and FIELD.
+    Starting from EXPR, EXPR, EXPR.
+    The next states are:
+        ... Go to EXPR, EXPR, EXPR.
+    Every step costs EXPR.
+    Only where COND.
+    Avoiding "#".
+    Stop when COND.
+    Guessing by EXPR.
+    Remembering the path.
+```
+
+GOAL-KIND says what you want to know:
+
+| GOAL-KIND | Algorithm | NAME holds |
+| -- | -- | -- |
+| `the shortest way` | BFS (Dijkstra with `Every step costs`) | the steps (or cost) to the first goal, or `nothing` |
+| `the cheapest way` | Dijkstra (A\* with `Guessing by`) | the cost to the first goal, or `nothing` |
+| `every reachable state` | flood fill | a ledger: state → number of steps from the start |
+| `every way` | counting paths | the number of different ways to the goal |
+
+Keep the lines in this order. Only `Starting from` is required, and you can repeat it for several
+starts.
+
+* **`A state is …`** names the parts of a state, like `a place, a heading and a run`. Without it the
+  state is one value called `state`.
+* **`Starting from …`** gives one start state, with one value per field.
+* **`The next states are:`** holds ordinary sentences. Each `Go to …` gives one next state, with one
+  value per field. Inside it the field names are the parts of the current state.
+* **Grid default:** if SPACE is a floorplan and there is no `The next states are:` block, the state
+  is one `place`, you step to its four neighbors, and every step costs 1.
+* **`Every step costs …`** and **`Only where …`** look at the next state's fields. `Only where`
+  drops the next states that don't fit. `Avoiding "#"` (floorplans only) drops places that show
+  `#`.
+* **`Stop when …`** is the goal, tested on each state as it is taken from the queue.
+* **`Guessing by …`** turns Dijkstra into A\* (see [the cheapest way](#the-cheapest-way)).
+* **`Remembering the path.`** keeps the way to the goal (see
+  [Remembering the path](#remembering-the-path)).
+* **Inside a search you can read outside names but not change them.** Read the result after the
+  search instead.
+* **Helper names:** every name the generated code needs starts with NAME (`heat_best`,
+  `heat_heap`), so two searches in one part never collide. Don't give your own names those
+  spellings: a name like `heat-best` next to a search called `heat` is an error.
+
+Each line becomes a nested function named after the search: `NAME_next_states`, `NAME_step_cost`,
+`NAME_allowed`, `NAME_is_goal` and `NAME_guess`, with the fields as parameters. Only the functions
+a search uses are written.
+
+### The shortest way
+
+`the shortest way` counts steps: each `Go to` is one step. Here a number starts at 1, and each step
+either doubles it or adds one. How many steps does it take to reach the number in the input?
+
+```gingerbread
+The elves unwrapped the gifts as numbers called puzzle.
+
+Part one:
+    Let target be the first of puzzle.
+    Search puzzle for the shortest way, called presses:
+        Starting from 1.
+        The next states are:
+            Go to state times 2.
+            Go to state plus 1.
+        Only where state is at most target.
+        Stop when state is target.
+    Santa receives a star for presses.
+```
+
+```input
+23
+```
+
+```output
+part1: 7
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Search puzzle for the shortest way, called presses:` | `presses_queue = deque((s, 0) for s in presses_starts)` |
+| `Starting from 1.` | `presses_starts = [1]` |
+| `Go to state times 2.` | `yield state * 2` |
+| `Only where state is at most target.` | `return state <= target` |
+| `Stop when state is target.` | `return state == target` |
+
+* There is no `A state is` line, so the state is one number called `state`, and the functions are
+  called with it directly: `presses_is_goal(presses_state)`.
+* SPACE (`puzzle` here) is what the search is about. It only matters for the grid default and for
+  `Avoiding`; other searches may name anything.
+* `Only where state is at most target` keeps the search finite: without it the numbers would grow
+  forever when the goal can't be reached.
+* With `Every step costs …`, the shortest way adds up the costs instead of counting steps, and
+  becomes Dijkstra, like the cheapest way.
+
+### The cheapest way
+
+`the cheapest way` adds up `Every step costs` and finds the lowest total. 2023 day 17: a crucible
+moves through a city of digits, from the top-left to the bottom-right. Entering a block costs its
+digit. The crucible may go straight for at most three blocks, then it must turn left or right. So a
+state is more than a place: it is the place, the heading, and how many blocks it has gone straight.
+
+```gingerbread
+This is the tale of day 17, 2023.
+The elves unwrapped the gifts as a floorplan called city.
+
+Part one:
+    Search city for the cheapest way, called heat:
+        A state is a place, a heading and a run.
+        Starting from the top-left of city, east, 0.
+        Starting from the top-left of city, south, 0.
+        The next states are:
+            For each turn in (heading turned left, heading turned right):
+                Go to place moved turn, turn, 1.
+            If run is less than 3:
+                Go to place moved heading, heading, run plus 1.
+        Every step costs the digit of city at place.
+        Only where place is inside city.
+        Stop when place is the bottom-right of city.
+    Santa receives a star for heat.
+```
+
+```input
+2413432311323
+3215453535623
+3255245654254
+3446585845452
+4546657867536
+1438598798454
+4457876987766
+3637877979653
+4654967986887
+4564679986453
+1224686865563
+2546548887735
+4322674655533
+```
+
+```output
+part1: 102
+part2: None
+```
+
+The search becomes:
+
+```python
+    def heat_next_states(place, heading, run):
+        # [L10] For each turn in (heading turned left, heading turned right):
+        for turn in (turn_left(heading), turn_right(heading)):
+            # [L11] Go to place moved turn, turn, 1.
+            yield (move(place, turn), turn, 1)
+        # [L12] If run is less than 3:
+        if run < 3:
+            # [L13] Go to place moved heading, heading, run plus 1.
+            yield (move(place, heading), heading, run + 1)
+
+    # [L14] Every step costs the digit of city at place.
+    def heat_step_cost(place, heading, run):
+        return int(city[place[0]][place[1]])
+
+    # [L15] Only where place is inside city.
+    def heat_allowed(place, heading, run):
+        return 0 <= place[0] < len(city) and 0 <= place[1] < len(city[0])
+
+    # [L16] Stop when place is the bottom-right of city.
+    def heat_is_goal(place, heading, run):
+        return place == (len(city) - 1, len(city[0]) - 1)
+
+    # [L7] Starting from the top-left of city, east, 0.
+    # [L8] Starting from the top-left of city, south, 0.
+    heat_starts = [((0, 0), EAST, 0), ((0, 0), SOUTH, 0)]
+    heat = None
+    heat_best = {s: 0 for s in heat_starts}
+    heat_heap = [(0, next(TIE), 0, s) for s in heat_starts]
+    heapq.heapify(heat_heap)
+    while heat_heap:
+        _, _, heat_cost, heat_state = heapq.heappop(heat_heap)
+        if heat_cost > heat_best[heat_state]:
+            continue
+        if heat_is_goal(*heat_state):
+            heat = heat_cost
+            break
+        for heat_next in heat_next_states(*heat_state):
+            if not heat_allowed(*heat_next):
+                continue
+            heat_new = heat_cost + heat_step_cost(*heat_next)
+            if heat_next not in heat_best or heat_new < heat_best[heat_next]:
+                heat_best[heat_next] = heat_new
+                heapq.heappush(heat_heap, (heat_new, next(TIE), heat_new, heat_next))
+```
+
+* A state with several fields is a tuple, so the functions are called as `heat_is_goal(*heat_state)`.
+* The two `Starting from` lines start the crucible facing east and facing south.
+* The next states can leave the city; `Only where place is inside city` drops them before
+  `Every step costs` reads the grid.
+* Without `Every step costs`, every step costs 1.
+
+**A\* with `Guessing by`.** Add a guess of the remaining cost, and the search tries the most
+promising states first. The guess must never be more than the real remaining cost, or the answer can
+be wrong. On a grid where every step costs at least 1, the distance to the goal is a safe guess:
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called city.
+
+Part one:
+    Let goal be the bottom-right of city.
+    Search city for the cheapest way, called heat:
+        Starting from the top-left of city.
+        Every step costs the digit of city at place.
+        Stop when place is goal.
+        Guessing by the distance from place to goal.
+    Santa receives a star for heat.
+```
+
+```input
+13119
+91911
+11119
+19111
+11191
+```
+
+```output
+part1: 10
+part2: None
+```
+
+| Gingerbread | Python |
+| -- | -- |
+| `Guessing by the distance from place to goal.` | `return abs(place[0] - goal[0]) + abs(place[1] - goal[1])` |
+| `Search city for the cheapest way, called heat:` | `heat_heap = [(heat_guess(s), next(TIE), 0, s) for s in heat_starts]` |
+| `Search city for the cheapest way, called heat:` | `heapq.heappush(heat_heap, (heat_new + heat_guess(heat_next), next(TIE), heat_new, heat_next))` |
+
+This search has no `A state is` line and no next states, so it uses the grid default: the state is
+one `place`, and the next states are its four neighbors. `Guessing by` only works for the cheapest
+way, or for the shortest way with `Every step costs`.
+
+### Every reachable state
+
+`every reachable state` is a flood fill: it visits everything it can reach and has no goal. Its
+result is a ledger from each state to the number of steps it took to get there. A search can run in
+shared setup, so both parts can use its result:
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called garden.
+Search garden for every reachable state, called seen:
+    Starting from the top-left of garden.
+    Avoiding "#".
+
+Part one:
+    Santa receives a star for the size of seen.
+
+Part two:
+    Santa receives a star for the greatest of the values of seen.
+```
+
+```input
+...#....
+.#.#.##.
+.#...#..
+.#####..
+.#..#...
+.#..#.##
+```
+
+```output
+part1: 26
+part2: 18
+```
+
+```python
+    seen_starts = [(0, 0)]
+    seen = {s: 0 for s in seen_starts}
+    seen_queue = deque(seen_starts)
+    while seen_queue:
+        seen_state = seen_queue.popleft()
+        for seen_next in seen_next_states(seen_state):
+            if seen_next in seen or not seen_allowed(seen_next):
+                continue
+            seen[seen_next] = seen[seen_state] + 1
+            seen_queue.append(seen_next)
+```
+
+Part one counts the reachable places (the four in the closed-off pocket at the bottom are not
+among them); part two finds the farthest one. `Stop when`, `Every step costs` and
+`Remembering the path` don't work with a flood fill.
+
+### Every way
+
+`every way` counts how many different ways lead from the starts to the goal. 2025 day 11: each line
+names a device and the devices its outputs lead to. How many ways lead from `you` to `out`?
+
+```gingerbread
+This is the tale of day 11, 2025.
+The elves unwrapped the gifts as lines called wiring.
+A ledger called outputs.
+For each line in wiring:
+    Let halves be line split by ": ".
+    outputs at the first of halves is now the words of the last of halves.
+
+Part one:
+    Search outputs for every way, called paths:
+        Starting from "you".
+        The next states are:
+            If state is in outputs:
+                For each next in outputs at state:
+                    Go to next.
+        Stop when state is "out".
+    Santa receives a star for paths.
+```
+
+```input
+aaa: you hhh
+you: bbb ccc
+bbb: ddd eee
+ccc: ddd eee fff
+ddd: ggg
+eee: out
+fff: out
+ggg: out
+hhh: ccc fff iii
+iii: out
+```
+
+```output
+part1: 5
+part2: None
+```
+
+```python
+    @functools.cache
+    def paths_ways(paths_state):
+        if paths_is_goal(paths_state):
+            return 1
+        return sum(paths_ways(n) for n in paths_next_states(paths_state))
+
+    paths = sum(paths_ways(s) for s in paths_starts)
+```
+
+* `every way` needs `Stop when`, and doesn't take `Every step costs` or `Remembering the path`.
+* **It only works when there are no loops** (a DAG): if a way can come back to a state it has
+  already passed, the count never finishes and Python stops with a `RecursionError`. Very long
+  chains (thousands of states in a row) can hit Python's recursion limit too.
+* `next` is a fine name in Gingerbread; `gb` writes it as `next_` so Python's own `next` still
+  works.
+
+### Remembering the path
+
+Add `Remembering the path.` to a shortest or cheapest search that has `Stop when`. Then
+`the path of NAME` is the list of states from the start to the goal, or `nothing` if no way was
+found. In Python it is `NAME_path`.
+
+```gingerbread
+The elves unwrapped the gifts as a floorplan called maze.
+
+Part one:
+    Search maze for the shortest way, called walk:
+        Starting from the top-left of maze.
+        Avoiding "#".
+        Stop when place is the bottom-right of maze.
+        Remembering the path.
+    The elves whisper the path of walk.
+    Santa receives a star for the size of the path of walk.
+```
+
+```input
+S..#....
+.#.#.##.
+.#...#..
+.####.#.
+......#E
+```
+
+```output
+[(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 3), (2, 4), (1, 4), (0, 4), (0, 5), (0, 6), (0, 7), (1, 7), (2, 7), (3, 7), (4, 7)]
+part1: 16
+part2: None
+```
+
+```python
+        if walk_is_goal(walk_state):
+            walk = walk_steps
+            walk_path = []
+            while walk_state is not None:
+                walk_path.append(walk_state)
+                walk_state = walk_parent[walk_state]
+            walk_path.reverse()
+            break
+```
+
+The path holds the start and the goal, so it is one longer than the number of steps (15). Use
+`the path of NAME` in the same part (or recipe) as the search.
+
+### Search rules
+
+`gb` stops with an error when a search can't give a sensible answer:
+
+* `Stop when` with `every reachable state` (a flood fill has no goal).
+* `every way` without `Stop when`.
+* `Every step costs` or `Remembering the path` with `every reachable state` or `every way`.
+* `Remembering the path` without `Stop when`.
+* Two searches with the same NAME in one part or recipe.
+* A name of your own that is spelled like one of the search's helper names (`NAME_seen`,
+  `NAME_best`, `NAME_queue`, …).
+* `the path of NAME` outside the part or recipe the search ran in.
+* A sentence inside the search that changes a name from outside it.
+
+```gingerbread-error
+The elves unwrapped the gifts as a floorplan called garden.
+
+Part one:
+    Search garden for every reachable state, called seen:
+        Starting from the top-left of garden.
+        Stop when place is the bottom-right of garden.
+    Santa receives a star for the size of seen.
+```
+
+```text
+day01.gb line 6: 'every reachable state' visits everything and has no goal; drop 'Stop when'
+```
+
+```gingerbread-error
+The elves unwrapped the gifts as a floorplan called maze.
+
+Part one:
+    Let tries be 0.
+    Search maze for the shortest way, called walk:
+        A state is a place.
+        Starting from the top-left of maze.
+        The next states are:
+            Increase tries.
+            Go to place moved east.
+        Stop when place is the bottom-right of maze.
+    Santa receives a star for walk.
+```
+
+```text
+day01.gb line 9: A search cannot change tries, which belongs outside it; read the result after the search
+```
+
 ## Phrasebook: Python → Gingerbread
 
 | Python | Gingerbread |
@@ -1362,7 +2018,8 @@ go without them.
 | `@functools.cache def f(a, b)` | `To f of a and b, remembering:` |
 | `a, b = pair`, `a, b = b, a` | `Unpack pair into a and b.`, `Swap a and b.` |
 | `re.match(r"(\d+)-(\d+)", s)` | `If s matches "{a}-{b}":` (coming in M2) |
-| BFS / Dijkstra over a grid | `Search` (coming in M3) |
+| `grid[p[0]][p[1]]`, `(p[0] + d[0], p[1] + d[1])` | `grid at p`, `p moved d` (grid a floorplan) |
+| BFS / Dijkstra / flood fill | `Search grid for the shortest way, called steps:` (see [Searching](#searching)) |
 | `itertools.combinations(xs, 2)` | `For every pair a and b in xs:` (coming in M4) |
 
 ## Errors and how to fix them
@@ -1593,24 +2250,16 @@ Read line as "{x},{y}".
 Let pairs be every match of "mul({a},{b})" in memory.
 ```
 
-**M3 — grids and search.** Directions (`north`, `east`, …), `P moved D`, `D turned left`, the
-neighbors of a place, corners, and the `Search` block for BFS, Dijkstra, A\*, flood fill and path
-counting.
+**M3 — the rest of the floorplan forms.** Finding places, whole-grid changes and arrows:
 
 ```text
-The elves unwrapped the gifts as a floorplan called city.
-
-Part one:
-    Search city for the cheapest way, called heat:
-        A state is a place, a heading and a run.
-        Starting from the top-left of city, east, 0.
-        The next states are:
-            For each turn in (heading turned left, heading turned right):
-                Go to place moved turn, turn, 1.
-        Every step costs the digit of city at place.
-        Only where place is inside city.
-        Stop when place is the bottom-right of city.
-    Santa receives a star for heat.
+Let start be the place where grid shows "S".
+For each rock in the places in grid showing "#":
+    Put rock into rocks.
+Let rotated be grid turned right.
+Let mirrored be grid flipped.
+Let cols be the columns of grid.
+Let heading be the direction called "^".
 ```
 
 **M4 — remaining algorithms.** Garlands (rotating lists), families (union-find), maps of roads

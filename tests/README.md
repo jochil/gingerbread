@@ -5,7 +5,7 @@ Run everything with `uv run pytest` from the repo root.
 | File | Checks |
 | -- | -- |
 | `test_lexer.py`, `test_parser_*.py`, `test_checker.py`, `test_emit*.py` | one stage each |
-| `test_emit_golden.py` | the emitter alone: hand-built ASTs → `cases/NAME.expected.py` |
+| `test_emit_golden.py` | the emitter alone, for the M1 cases: hand-built ASTs → `cases/NAME.expected.py` |
 | `test_golden.py` | end to end: `cases/NAME.gb` → `cli.transpile` → `cases/NAME.expected.py` |
 | `test_ports.py` | ports of real days give the stored example answers; `gb run 2025 7 --example 1` |
 | `test_manual.py` | every example in `docs/MANUAL.md` and `README.md` |
@@ -30,8 +30,10 @@ A golden case pins down the exact Python for some sentences.
    `NAME.expected.py`, that both print the same on `NAME.input`, and that the result compiles on
    Python 3.11.
 
-`test_emit_golden.py` also needs a hand-built AST for every case (the emitter's own test); add one
-there in the same change.
+That is all a new case needs: `test_golden.py` picks up every `cases/*.gb` by itself and checks it
+end to end. Only the M1 cases (the ones without an `m2_`/`m3_` prefix) also have a hand-built AST in
+`test_emit_golden.py`, the emitter's own test (its `BUILDERS`). If you change one of those cases,
+change its AST too; a new case doesn't need one.
 
 ## Add a port
 
