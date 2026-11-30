@@ -1,1 +1,556 @@
-"""Gingerbread checker (stub, see docs/SPEC.md)."""
+"""Gingerbread checker: scopes, names, kinds and name hygiene (see docs/SPEC.md, Pass responsibilities).
+
+`check(program)` walks the AST once, scope by scope, and returns the `ast.CheckedProgram` the emitter
+needs. The first error is raised as `GingerbreadError`; warnings are collected in `.warnings`.
+
+Scopes follow Python functions: shared setup (`parse()`), each part, each recipe, and one scope per
+Search for its nested functions. Blocks do not create scopes. While walking a scope the checker keeps
+the *current* kind of every bound name (flow-sensitive: last write wins, disagreeing branches give
+`unknown`); the kind left at the end of the scope is what `CheckedProgram.kinds` records.
+"""
+
+from __future__ import annotations
+
+import builtins
+import keyword
+import os
+import re
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import PurePath
+
+from gingerbread import ast, helpers
+from gingerbread.errors import GingerbreadError
+
+UNKNOWN = ast.Kind.UNKNOWN
+
+#: modules a generated file may import (spec: Code generation rules -> Name hygiene)
+MODULE_NAMES = frozenset({"re", "math", "heapq", "itertools", "functools", "collections", "copy", "os", "sys"})
+
+#: helper and constant names the spec mentions; unioned with `helpers.REGISTRY` once that exists
+FALLBACK_HELPER_NAMES = frozenset({
+    "split_blocks", "ints", "move", "turn_left", "turn_right", "neighbors4", "neighbors8", "find", "places",
+    "show", "freeze", "Family", "topo_order", "TIE", "ARROWS",
+    "NORTH", "EAST", "SOUTH", "WEST", "NORTH_EAST", "SOUTH_EAST", "SOUTH_WEST", "NORTH_WEST",
+})  # fmt: skip
+
+#: other names the generated file relies on inside functions: the `lines` parameter, the functions
+#: every part calls, and names imported with `from collections import …`
+GENERATED_NAMES = frozenset({"lines", "parse", "part1", "part2", "deque", "defaultdict"})
+
+FORMAT_KINDS = {ast.Format.FLOORPLAN: ast.Kind.FLOORPLAN, ast.Format.TEXT: ast.Kind.UNKNOWN}
+
+#: statement field that names an existing collection (read, never bound)
+REFERENCE_FIELDS: dict[type, str] = {
+    ast.Count: "target",
+    ast.AddTo: "target",
+    ast.Rotate: "target",
+    ast.Join: "family",
+    ast.AddRoad: "roads",
+    ast.Show: "name",
+    ast.RepeatUntilStable: "name",
+    ast.RepeatSkippingCycles: "name",
+}
+
+FOLDER_YEAR = re.compile(r"\d{4}")
+FOLDER_DAY = re.compile(r"day(\d{1,2})")
+
+
+def check(program: ast.Program, source_path: str | os.PathLike | None = None) -> ast.CheckedProgram:
+    """Validate `program` and return the CheckedProgram for the emitter. Raises GingerbreadError."""
+    checked = _Checker(program, reserved_names()).run()
+    checked.warnings.extend(_header_warnings(program.header, source_path))
+    return checked
+
+
+# --- name hygiene -----------------------------------------------------------------------------------
+
+
+def reserved_names() -> frozenset[str]:
+    """Python names a user name must not take: keywords, builtins, modules, helpers and generated names."""
+    registry = getattr(helpers, "REGISTRY", None) or {}
+    return frozenset(
+        {*keyword.kwlist, *dir(builtins), *MODULE_NAMES, *FALLBACK_HELPER_NAMES, *registry, *GENERATED_NAMES}
+    )
+
+
+def python_name(name: str, reserved: frozenset[str] | None = None) -> str:
+    """Python identifier for a .gb name or recipe name: hyphens/spaces -> `_`, plus `_` if reserved."""
+    py = name.replace("-", "_").replace(" ", "_")
+    if py in (reserved_names() if reserved is None else reserved):
+        py += "_"
+    return py
+
+
+# --- header vs. folder ------------------------------------------------------------------------------
+
+
+def _header_warnings(header: ast.Header | None, source_path: str | os.PathLike | None) -> list[GingerbreadError]:
+    """Warn when `This is the tale of day N, YEAR.` disagrees with a `YEAR/dayNN/` folder in the path."""
+    if header is None or source_path is None:
+        return []
+    folders = PurePath(source_path).parts[:-1]
+    for year, day in reversed(list(zip(folders, folders[1:]))):
+        day_match = FOLDER_DAY.fullmatch(day)
+        if FOLDER_YEAR.fullmatch(year) and day_match:
+            if (header.day, header.year) != (int(day_match.group(1)), int(year)):
+                message = f"The header says day {header.day}, {header.year}, but the file is in {year}/{day}"
+                return [GingerbreadError(line=header.line, message=message)]
+            return []
+    return []
+
+
+# --- the visitor ------------------------------------------------------------------------------------
+
+
+@dataclass
+class _Frame:
+    """One scope while it is being walked: its id, role and the current kind of each bound name."""
+
+    scope: str
+    role: str  # "shared" | "part" | "recipe" | "search"
+    env: dict[str, ast.Kind] = field(default_factory=dict)
+    loop_depth: int = 0
+
+
+def _error(line: int, message: str) -> GingerbreadError:
+    return GingerbreadError(line=line, message=message)
+
+
+def _merge(envs: Iterable[dict[str, ast.Kind]]) -> dict[str, ast.Kind]:
+    """Join the name kinds of alternative paths: a name keeps its kind only if all paths agree."""
+    merged: dict[str, ast.Kind] = {}
+    for env in envs:
+        for name, kind in env.items():
+            merged[name] = kind if merged.get(name, kind) == kind else UNKNOWN
+    return merged
+
+
+def _pattern_names(names: Iterable[str]) -> list[str]:
+    return [name for name in names if name != "_"]
+
+
+def _captures(cond: ast.Expr) -> list[str]:
+    """Names an `If … matches "PAT":` binds: a Matches condition, alone or in an `and` chain."""
+    if isinstance(cond, ast.Matches):
+        return _pattern_names(cond.names)
+    if isinstance(cond, ast.BinOp) and cond.op == "and":
+        return _captures(cond.left) + _captures(cond.right)
+    return []
+
+
+class _Checker:
+    def __init__(self, program: ast.Program, reserved: frozenset[str]) -> None:
+        self.program = program
+        self.reserved = reserved
+        self.kinds: dict[tuple[str, str], ast.Kind] = {}
+        self.python_names: dict[tuple[str, str], str] = {}
+        self.shared_names: list[str] = []
+        self.recipes = {recipe.name: recipe for recipe in program.recipes}
+        self.calls: dict[str, list[str]] = {}  # function scope -> recipes it calls directly, first call first
+        self.frames: list[_Frame] = []
+
+    # --- driver -------------------------------------------------------------------------------------
+
+    def run(self) -> ast.CheckedProgram:
+        self._check_layout()
+        shared = self._open(ast.SHARED_SCOPE, "shared")
+        self._block(self.program.shared)
+        self._close()
+        for unit in sorted([*self.program.recipes, *self.program.parts], key=lambda node: node.line):
+            self.frames = [shared]
+            if isinstance(unit, ast.Recipe):
+                self._open(ast.recipe_scope(unit.name), "recipe")
+                for param in unit.params:
+                    self._bind(param.name, param.kind or UNKNOWN)
+            else:
+                self._open(ast.part_scope(unit.number), "part")
+            self._block(unit.body)
+            self._close()
+        self.frames = []
+        return ast.CheckedProgram(
+            program=self.program,
+            kinds=self.kinds,
+            python_names=self.python_names,
+            recipe_calls=self._recipe_calls(),
+            shared_names=self.shared_names,
+            recipe_python_names={name: python_name(name, self.reserved) for name in self.recipes},
+        )
+
+    def _check_layout(self) -> None:
+        """Shared setup comes before the parts; one unwrap; each part and recipe name appears once."""
+        if self.program.parts:
+            first_part = min(part.line for part in self.program.parts)
+            for stmt in self.program.shared:
+                if not isinstance(stmt, ast.Note) and stmt.line > first_part:
+                    raise _error(stmt.line, "Shared setup must come before 'Part one:'; move this sentence up")
+        unwraps = [stmt for stmt in self.program.shared if isinstance(stmt, ast.Unwrap)]
+        if len(unwraps) > 1:
+            raise _error(unwraps[1].line, "The gifts can only be unwrapped once")
+        parts: set[int] = set()
+        for part in self.program.parts:
+            if part.number in parts:
+                raise _error(part.line, f"Part {part.number} appears twice")
+            parts.add(part.number)
+        recipes: set[str] = set()
+        for recipe in self.program.recipes:
+            if recipe.name in recipes:
+                raise _error(recipe.line, f"There is already a recipe called '{recipe.name}'")
+            recipes.add(recipe.name)
+
+    def _recipe_calls(self) -> dict[str, list[str]]:
+        """Per function scope (shared, parts): every recipe it nests, transitively, callees first."""
+        return {
+            scope: self._nesting_order(direct)
+            for scope, direct in self.calls.items()
+            if not scope.startswith("recipe:")
+        }
+
+    def _nesting_order(self, roots: list[str]) -> list[str]:
+        """Strongly connected components (Tarjan) in callee-first order; source order inside each."""
+        position = {recipe.name: i for i, recipe in enumerate(self.program.recipes)}
+
+        def callees(name: str) -> list[str]:
+            return sorted(set(self.calls.get(ast.recipe_scope(name), [])), key=position.__getitem__)
+
+        reachable, todo = set(), list(roots)
+        while todo:
+            name = todo.pop()
+            if name not in reachable:
+                reachable.add(name)
+                todo.extend(callees(name))
+
+        order: list[str] = []
+        index: dict[str, int] = {}
+        low: dict[str, int] = {}
+        stack: list[str] = []
+
+        def visit(name: str) -> None:
+            index[name] = low[name] = len(index)
+            stack.append(name)
+            for callee in callees(name):
+                if callee not in index:
+                    visit(callee)
+                    low[name] = min(low[name], low[callee])
+                elif callee in stack:
+                    low[name] = min(low[name], index[callee])
+            if low[name] == index[name]:
+                component = []
+                while not component or component[-1] != name:
+                    component.append(stack.pop())
+                order.extend(sorted(component, key=position.__getitem__))
+
+        for name in sorted(reachable, key=position.__getitem__):
+            if name not in index:
+                visit(name)
+        return order
+
+    # --- scopes and names ---------------------------------------------------------------------------
+
+    @property
+    def frame(self) -> _Frame:
+        return self.frames[-1]
+
+    def _open(self, scope: str, role: str) -> _Frame:
+        frame = _Frame(scope, role)
+        self.frames.append(frame)
+        return frame
+
+    def _flush(self, frame: _Frame) -> None:
+        for name, kind in frame.env.items():
+            self.kinds[(frame.scope, name)] = kind
+
+    def _close(self) -> None:
+        self._flush(self.frames.pop())
+
+    def _function_scope(self) -> str:
+        """The scope whose Python function the current code ends up in (a search nests in its parent)."""
+        return next(frame.scope for frame in reversed(self.frames) if frame.role != "search")
+
+    def _lookup(self, name: str) -> tuple[int, ast.Kind] | None:
+        """(frame index, current kind) of the innermost frame that binds `name`."""
+        for i in range(len(self.frames) - 1, -1, -1):
+            if name in self.frames[i].env:
+                return i, self.frames[i].env[name]
+        return None
+
+    def _bind(self, name: str, kind: ast.Kind, export: bool = True) -> None:
+        """Bind `name` in the current scope with `kind` (no checks)."""
+        frame = self.frame
+        key = (frame.scope, name)
+        if key not in self.python_names:
+            self.python_names[key] = python_name(name, self.reserved)
+            self.kinds[key] = kind
+        if frame.role == "shared" and export and name not in self.shared_names:
+            self.shared_names.append(name)
+        frame.env[name] = kind
+
+    def _assign(self, name: str, kind: ast.Kind, line: int, *, must_exist: bool = False, export: bool = True) -> None:
+        """Bind `name` like a Python assignment in the current scope, with the scope rules checked."""
+        found = self._lookup(name)
+        if found is None and must_exist:
+            raise _error(line, f"{name} is not known yet; use 'Let {name} be …' first")
+        if found is not None and found[0] != len(self.frames) - 1:
+            if self.frame.role == "recipe":
+                raise _error(line, f"A recipe cannot change {name}, which belongs outside it; pass it in instead")
+            if self.frame.role == "search":
+                raise _error(
+                    line, f"A search cannot change {name}, which belongs outside it; read the result after the search"
+                )
+        self._bind(name, kind, export)
+
+    def _ref(self, name: str, line: int) -> ast.Kind:
+        """Kind of a name that is read; error if it is not bound here or in an enclosing scope."""
+        found = self._lookup(name)
+        if found is None:
+            raise _error(line, f"I don't know {name} yet; create it first, e.g. 'Let {name} be …'")
+        return found[1]
+
+    def _known_kind(self, name: str, line: int) -> ast.Kind:
+        """Kind of a name used by a kind-dependent verb (`Put`, `Take`, `Remove`, `For each A and B in`)."""
+        kind = self._ref(name, line)
+        if kind is UNKNOWN:
+            raise _error(line, f'Tell me what {name} is, e.g. "A stocking called {name}." or "from {name} as a sack"')
+        return kind
+
+    @contextmanager
+    def _temporary(self, names: Iterable[str]) -> Iterator[None]:
+        """Generator-style variables: bound (and recorded) for one expression, invisible afterwards."""
+        env = self.frame.env
+        saved = {name: env.get(name) for name in names}
+        for name in saved:
+            self._bind(name, UNKNOWN, export=False)
+        try:
+            yield
+        finally:
+            for name, kind in saved.items():
+                if kind is None:
+                    env.pop(name, None)
+                else:
+                    env[name] = kind
+
+    def _expr_kind(self, expr: ast.Expr) -> ast.Kind:
+        """Kind of a value, inferred only from forms that say it outright."""
+        match expr:
+            case ast.Name(name=name):
+                found = self._lookup(name)
+                return found[1] if found else UNKNOWN
+            case ast.List():
+                return ast.Kind.LIST
+            case ast.AsKind(kind=kind):
+                return kind
+            case ast.ReadAsFormat(format=fmt):
+                return FORMAT_KINDS.get(fmt, ast.Kind.LIST)
+            case ast.Copy(operand=operand):
+                return self._expr_kind(operand)
+            case ast.Generator(agg="list"):
+                return ast.Kind.LIST
+            case ast.Generator(agg="set"):
+                return ast.Kind.STOCKING
+        return UNKNOWN
+
+    # --- statements ---------------------------------------------------------------------------------
+
+    def _block(self, body: Iterable[ast.Stmt]) -> None:
+        for stmt in body:
+            getattr(self, f"_stmt_{type(stmt).__name__}", self._stmt_generic)(stmt)
+
+    def _stmt_generic(self, stmt: ast.Stmt) -> None:
+        """Statements that bind nothing: check the referenced collection and every expression."""
+        if type(stmt) in REFERENCE_FIELDS:
+            self._ref(getattr(stmt, REFERENCE_FIELDS[type(stmt)]), stmt.line)
+        self._child_exprs(stmt)
+
+    def _child_exprs(self, node: ast.Node) -> None:
+        for child in ast.children(node):
+            if isinstance(child, ast.Expr):
+                self._expr(child)
+
+    def _stmt_Unwrap(self, stmt: ast.Unwrap) -> None:
+        self._assign(stmt.name, FORMAT_KINDS.get(stmt.format, ast.Kind.LIST), stmt.line)
+
+    def _stmt_Let(self, stmt: ast.Let | ast.Assign) -> None:
+        self._expr(stmt.value)
+        self._assign(stmt.name, self._expr_kind(stmt.value), stmt.line)
+
+    _stmt_Assign = _stmt_Let
+
+    def _stmt_Reassign(self, stmt: ast.Reassign) -> None:
+        self._expr(stmt.value)
+        self._assign(stmt.name, self._expr_kind(stmt.value), stmt.line, must_exist=True)
+
+    def _stmt_Update(self, stmt: ast.Update) -> None:
+        if stmt.amount is not None:
+            self._expr(stmt.amount)
+        if isinstance(stmt.target, ast.Name):
+            found = self._lookup(stmt.target.name)
+            self._assign(stmt.target.name, found[1] if found else UNKNOWN, stmt.line, must_exist=True)
+        else:
+            self._expr(stmt.target)
+
+    def _stmt_Unpack(self, stmt: ast.Unpack) -> None:
+        self._expr(stmt.value)
+        for name in stmt.names:
+            self._assign(name, UNKNOWN, stmt.line)
+
+    def _stmt_Swap(self, stmt: ast.Swap) -> None:
+        first, second = self._ref(stmt.first, stmt.line), self._ref(stmt.second, stmt.line)
+        self._assign(stmt.first, second, stmt.line)
+        self._assign(stmt.second, first, stmt.line)
+
+    def _stmt_Create(self, stmt: ast.Create) -> None:
+        self._child_exprs(stmt)
+        self._assign(stmt.name, stmt.kind, stmt.line)
+
+    def _stmt_Put(self, stmt: ast.Put) -> None:
+        self._child_exprs(stmt)
+        self._known_kind(stmt.target, stmt.line)
+
+    def _stmt_Remove(self, stmt: ast.Remove) -> None:
+        self._child_exprs(stmt)
+        self._known_kind(stmt.source, stmt.line)
+
+    def _stmt_Take(self, stmt: ast.Take) -> None:
+        self._known_kind(stmt.source, stmt.line)
+        self._assign(stmt.name, UNKNOWN, stmt.line)
+        if stmt.priority_name is not None:
+            self._assign(stmt.priority_name, UNKNOWN, stmt.line)
+
+    def _stmt_ReadAs(self, stmt: ast.ReadAs) -> None:
+        self._expr(stmt.source)
+        for name in _pattern_names(stmt.names):
+            self._assign(name, UNKNOWN, stmt.line)
+
+    def _stmt_ShortestWay(self, stmt: ast.ShortestWay) -> None:
+        self._child_exprs(stmt)
+        self._assign(stmt.name, UNKNOWN, stmt.line)
+
+    def _stmt_Answer(self, stmt: ast.Answer) -> None:
+        if self.frame.role != "part":
+            raise _error(stmt.line, "Santa can only receive a star inside 'Part one:' or 'Part two:'")
+        self._expr(stmt.value)
+
+    def _stmt_Stop(self, stmt: ast.Stop | ast.Skip) -> None:
+        if self.frame.loop_depth == 0:
+            word = "Stop" if isinstance(stmt, ast.Stop) else "Skip"
+            raise _error(stmt.line, f"'{word}.' only works inside a loop")
+
+    _stmt_Skip = _stmt_Stop
+
+    def _stmt_If(self, stmt: ast.If) -> None:
+        before = dict(self.frame.env)
+        outcomes = []
+        for branch in stmt.branches:
+            self.frame.env = dict(before)
+            self._expr(branch.cond)
+            for name in _captures(branch.cond):
+                self._assign(name, UNKNOWN, branch.line)
+            self._block(branch.body)
+            outcomes.append(self.frame.env)
+        self.frame.env = dict(before)
+        if stmt.otherwise is not None:
+            self._block(stmt.otherwise.body)
+        outcomes.append(self.frame.env)  # without `Otherwise:` this is `before`: no branch may run
+        self.frame.env = _merge(outcomes)
+
+    # loops: their expressions are evaluated first, then the loop variables are bound in this scope
+
+    def _loop(self, stmt: ast.Stmt, names: Iterable[str]) -> None:
+        self._stmt_generic(stmt)
+        for name in names:
+            self._assign(name, UNKNOWN, stmt.line, export=False)
+        before = dict(self.frame.env)
+        self.frame.loop_depth += 1
+        self._block(stmt.body)
+        self.frame.loop_depth -= 1
+        self.frame.env = _merge([before, self.frame.env])  # the body may run zero times
+
+    def _stmt_ForEach(self, stmt: ast.ForEach) -> None:
+        if len(stmt.names) == 2 and stmt.index_name is None and isinstance(stmt.iterable, ast.Name):
+            self._known_kind(stmt.iterable.name, stmt.line)
+        self._loop(stmt, [*stmt.names, *([stmt.index_name] if stmt.index_name else [])])
+
+    def _stmt_ForEachMatch(self, stmt: ast.ForEachMatch) -> None:
+        self._loop(stmt, _pattern_names(stmt.names))
+
+    def _stmt_ForFromTo(self, stmt: ast.ForFromTo | ast.ForBelow | ast.ForGroups | ast.ForOrders) -> None:
+        self._loop(stmt, [stmt.name])
+
+    _stmt_ForBelow = _stmt_ForGroups = _stmt_ForOrders = _stmt_ForChoices = _stmt_ForWindows = _stmt_ForFromTo
+
+    def _stmt_ForPairs(self, stmt: ast.ForPairs | ast.ForProduct) -> None:
+        self._loop(stmt, stmt.names)
+
+    _stmt_ForProduct = _stmt_ForPairs
+
+    def _stmt_While(self, stmt: ast.While | ast.Repeat) -> None:
+        self._loop(stmt, [])
+
+    _stmt_Repeat = _stmt_RepeatUntilStable = _stmt_RepeatSkippingCycles = _stmt_While
+
+    def _stmt_Search(self, stmt: ast.Search) -> None:
+        self._expr(stmt.space)
+        for start in stmt.starts:
+            for value in start.values:
+                self._expr(value)
+        if stmt.state is not None:
+            fields = stmt.state.fields
+        elif stmt.next_states is None and self._expr_kind(stmt.space) is ast.Kind.FLOORPLAN:
+            fields = ("place",)  # grid default
+        else:
+            fields = ("state",)
+        frame = self._open(ast.search_scope(self.frame.scope, stmt.name), "search")
+        for name in fields:
+            self._bind(name, UNKNOWN)
+        fields_only = dict(frame.env)
+        if stmt.next_states is not None:
+            self._block(stmt.next_states.body)  # its own nested function: its names end there
+            self._flush(frame)
+            frame.env = dict(fields_only)
+        for sub in (stmt.cost, stmt.only_where, stmt.stop_when, stmt.guess):
+            if sub is not None:
+                self._child_exprs(sub)
+        self._close()
+        result = ast.Kind.LEDGER if stmt.goal is ast.GoalKind.EVERY_REACHABLE else UNKNOWN
+        self._assign(stmt.name, result, stmt.line)
+
+    # --- expressions --------------------------------------------------------------------------------
+
+    def _expr(self, expr: ast.Expr) -> None:
+        match expr:
+            case ast.Name(name=name) | ast.PathOf(name=name):
+                self._ref(name, expr.line)
+            case ast.Generator():
+                self._expr(expr.iterable)
+                with self._temporary(expr.names):
+                    self._expr(expr.element)
+                    if expr.where is not None:
+                        self._expr(expr.where)
+            case ast.CountWhere() | ast.AnyAll():
+                self._expr(expr.iterable)
+                with self._temporary(expr.names):
+                    self._expr(expr.cond)
+            case ast.SmallestWhere():
+                self._expr(expr.low)
+                self._expr(expr.high)
+                with self._temporary([expr.name]):
+                    self._expr(expr.cond)
+            case ast.Call():
+                self._call(expr)
+            case ast.BinOp(op="add", left=ast.Direction()) | ast.BinOp(op="add", right=ast.Direction()):
+                raise _error(expr.line, "Use 'P moved D' to move a place; 'plus' would join the tuples")
+            case _:
+                self._child_exprs(expr)
+
+    def _call(self, call: ast.Call) -> None:
+        recipe = self.recipes.get(call.recipe)
+        if recipe is None:
+            raise _error(call.line, f"I don't know a recipe called '{call.recipe}'")
+        if len(call.args) != len(recipe.params):
+            raise _error(call.line, f"'{call.recipe}' needs {len(recipe.params)} values, but got {len(call.args)}")
+        callees = self.calls.setdefault(self._function_scope(), [])
+        if call.recipe not in callees:
+            callees.append(call.recipe)
+        for arg in call.args:
+            self._expr(arg)
