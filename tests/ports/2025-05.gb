@@ -1,0 +1,17 @@
+This is the tale of day 5, 2025.
+Note: the first block lists fresh ingredient ranges like "3-5", the second block the available ingredients.
+The elves unwrapped the gifts as blocks called sections.
+Let fresh be the list of fresh span of entry for each entry in sections at 0 read as lines.
+Let ingredients be sections at 1 read as numbers.
+
+To fresh span of entry:
+    Note: split by "-" first; the numbers in "3-5" would read 3 and -5.
+    Let ends be entry split by "-".
+    Report the span from the number in ends at 0 to the number in ends at 1.
+
+Part one:
+    Santa receives a star for the count of ingredient in ingredients
+            where any s in fresh where ingredient is within s.
+
+Part two:
+    Santa receives a star for the sum of the length of s for each s in fresh merged.

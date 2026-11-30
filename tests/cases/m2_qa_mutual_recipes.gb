@@ -1,0 +1,24 @@
+This is the tale of day 1, 2026.
+Note: even and odd call each other, and both are defined after their first use.
+The elves unwrapped the gifts as numbers called values.
+Let first-even be even of the first of values.
+
+To parity of n:
+    Report "even" if even of n, otherwise "odd".
+
+Part one:
+    Santa receives a star for the count of v in values where odd of v.
+
+To even of n:
+    If n is 0:
+        Report yes.
+    Report odd of n minus 1.
+
+To odd of n:
+    If n is 0:
+        Report no.
+    Report even of n minus 1.
+
+Part two:
+    The elves whisper "first even:", first-even, parity of the last of values.
+    Santa receives a star for the sum of v for each v in values where even of v.
