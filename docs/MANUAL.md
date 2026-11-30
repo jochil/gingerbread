@@ -2008,15 +2008,15 @@ part2: 26
 
 Round rocks `O` roll on a dish until they hit a cube rock `#` or the edge. Part one tilts the dish
 north and adds up the load: each rock counts as many as there are rows from it to the south edge,
-itself included. Part two runs a billion spin cycles (north, west, south, east). Tilting north and
-then turning the grid right four times is one spin cycle, and `skipping cycles in dish` jumps over
+itself included. Part two runs a billion spin cycles (north, west, south, east). Rolling the rocks up (north), then
+turning the grid right, done four times over, is one spin cycle, and `skipping cycles in dish` jumps over
 the repeats.
 
 ```gingerbread
 This is the tale of day 14, 2023.
 The elves unwrapped the gifts as a floorplan called dish.
 
-To tilt north on grid as a floorplan:
+To roll up on grid as a floorplan:
     For every col below the width of grid:
         Let free be 0.
         For every row below the height of grid:
@@ -2031,13 +2031,13 @@ To load on grid as a floorplan:
     Report the sum of the height of grid minus spot at 0 for each spot in the places in grid showing "O".
 
 Part one:
-    Tilt north on dish.
+    Roll up on dish.
     Santa receives a star for load on dish.
 
 Part two:
     Repeat 1000000000 times, skipping cycles in dish:
         Repeat 4 times:
-            Tilt north on dish.
+            Roll up on dish.
             dish is now dish turned right.
     Santa receives a star for load on dish.
 ```
@@ -2995,7 +2995,7 @@ ring. Turning the ring by `1 minus beat` brings that elf to the front:
 ```gingerbread
 The elves unwrapped the gifts as lines called names.
 
-To last standing of players and beat:
+To survivor of players and beat:
     Let ring be players as a garland.
     While the size of ring is more than 1:
         Rotate ring by 1 minus beat.
@@ -3004,7 +3004,7 @@ To last standing of players and beat:
     Report the first of ring.
 
 Part one:
-    Santa receives a star for last standing of names and 3.
+    Santa receives a star for survivor of names and 3.
 
 Part two:
     Let lights be "*..*.." as a garland.
