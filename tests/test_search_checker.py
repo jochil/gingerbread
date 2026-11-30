@@ -560,7 +560,8 @@ def test_short_form_is_checked_as_its_long_form():
 
 
 def test_expand_shortest_way():
-    short = parse(lex(HEAD + '    The shortest way through grid from s to e, avoiding "#", is called r.\n')).parts[0].body[0]
+    source = HEAD + '    The shortest way through grid from s to e, avoiding "#", is called r.\n'
+    short = parse(lex(source)).parts[0].body[0]
     long = expand_shortest_way(short)
     assert long.goal is ast.GoalKind.SHORTEST
     assert long.name == "r" and long.space == short.grid

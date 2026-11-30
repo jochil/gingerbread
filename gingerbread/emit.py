@@ -16,6 +16,7 @@ from contextlib import contextmanager
 
 from gingerbread import ast
 from gingerbread.ast import Format, Kind
+from gingerbread.checker import avoiding_field, expand_shortest_way, search_fields
 from gingerbread.errors import GingerbreadError
 from gingerbread.helpers import REGISTRY, closure
 
@@ -157,7 +158,7 @@ MILESTONE = {
         "M2",
     ),
     **dict.fromkeys(
-        "Search ShortestWay PathOf DirectionCalled Flipped Columns PlaceWhere GridPlaces Neighbors".split(), "M3"
+        "DirectionCalled Flipped Columns PlaceWhere GridPlaces".split(), "M3"
     ),
     **dict.fromkeys(
         "Rotate Join AddRoad RepeatUntilStable RepeatSkippingCycles ForPairs ForGroups ForOrders ForChoices "
@@ -246,6 +247,7 @@ class _Emitter:
         self.helpers: set[str] = set(checked.helpers_used or ())
         self.hashable_cache: dict[str, frozenset[str]] = {}
         self.w = _Writer()
+        self.go_to_fields: list[int] = []  # number of fields of each search whose next states are being written
 
     # --- file shape ---
 
@@ -608,6 +610,123 @@ class _Emitter:
     def stmt_Show(self, node: ast.Show) -> None:
         self.helpers.add("show")
         self.w.line(f"show({self.name(node.name)})")
+
+    # --- search (spec: Built-in algorithms -> Search, Emitted loops) ---
+
+    def stmt_Search(self, node: ast.Search) -> None:
+        for note in node.notes:
+            self.stmt_Note(note)
+        self.search(node)
+
+    def stmt_ShortestWay(self, node: ast.ShortestWay) -> None:
+        """Exactly the code of the long form; its one comment (written by `stmt`) stands for all."""
+        self.search(expand_shortest_way(node))
+
+    def stmt_GoTo(self, node: ast.GoTo) -> None:
+        if not self.go_to_fields:
+            raise GingerbreadError(node.line, "`Go to …` only belongs inside `The next states are:` of a search")
+        values = [self.expr(value) for value in node.values]
+        if len(values) == 1:
+            self.w.line(f"yield {values[0].text}")
+        else:
+            self.w.line(f"yield ({', '.join(_paren(v, COND) for v in values)})")
+
+    def sub_comment(self, node: ast.Node | None) -> None:
+        """The `# [Ln]` comment of a search sub-sentence (none for the short form's made-up ones)."""
+        if node is not None and node.sentence:
+            self.comment(node)
+
+    def nested_def(self, name: str, params: str, write_body, decorator: str | None = None) -> None:
+        """A nested def; one blank line follows it (between nested defs and after the last)."""
+        if decorator is not None:
+            self.w.line(decorator)
+        self.w.line(f"def {name}({params}):")
+        with self.w.block():
+            write_body()
+        self.w.lines.append("")
+
+    def search(self, node: ast.Search) -> None:
+        """The nested functions of the sub-sentences, `NAME_starts`, then the loop of the goal kind."""
+        outer = self.scope
+        inner = ast.search_scope(outer, node.name)
+        p = self.name(node.name, node.line)
+        fields = search_fields(node)
+        params = ", ".join(self.checked.py(inner, field) for field in fields)
+        star = "*" if len(fields) > 1 else ""
+
+        self.scope = inner
+        self.sub_comment(node.state)
+        if node.next_states is not None:
+            self.sub_comment(node.next_states)
+            self.go_to_fields.append(len(fields))
+            self.nested_def(f"{p}_next_states", params, lambda: self.block(node.next_states.body))
+            self.go_to_fields.pop()
+        else:  # grid default: the neighbors of the place
+            self.helpers.add("neighbors4")
+            space = self.grid(node.space)
+            neighbors = f"yield from neighbors4({space}, {params})"
+            self.nested_def(f"{p}_next_states", params, lambda: self.w.line(neighbors))
+        if node.cost is not None:
+            self.sub_comment(node.cost)
+            cost = self.expr(node.cost.value).text
+            self.nested_def(f"{p}_step_cost", params, lambda: self.w.line(f"return {cost}"))
+        allowed = []
+        if node.only_where is not None:
+            self.sub_comment(node.only_where)
+            allowed.append(self.expr(node.only_where.cond))
+        if node.avoiding is not None:
+            self.sub_comment(node.avoiding)
+            place = self.checked.py(inner, avoiding_field(fields))
+            cell = Code(f"{self.grid(node.space)}[{place}[0]][{place}[1]]")
+            allowed.append(_binary("ne", cell, Code(_pystr(node.avoiding.text))))
+        if allowed:
+            cond = allowed[0] if len(allowed) == 1 else _binary("and", *allowed)
+            self.nested_def(f"{p}_allowed", params, lambda: self.w.line(f"return {cond.text}"))
+        if node.stop_when is not None:
+            self.sub_comment(node.stop_when)
+            goal = self.expr(node.stop_when.cond).text
+            self.nested_def(f"{p}_is_goal", params, lambda: self.w.line(f"return {goal}"))
+        if node.guess is not None:
+            self.sub_comment(node.guess)
+            guess = self.expr(node.guess.value).text
+            self.nested_def(f"{p}_guess", params, lambda: self.w.line(f"return {guess}"))
+        self.scope = outer
+
+        for start in node.starts:
+            self.sub_comment(start)
+        starts = []
+        for start in node.starts:
+            values = [self.expr(value) for value in start.values]
+            starts.append(values[0].text if len(values) == 1 else f"({', '.join(_paren(v, COND) for v in values)})")
+        self.w.line(f"{p}_starts = [{', '.join(starts)}]")
+
+        loop = _SearchLoop(p, star, bool(allowed), node)
+        if node.goal == ast.GoalKind.EVERY_REACHABLE:
+            self.imports.add("from collections import deque")
+            lines = loop.flood_fill()
+        elif node.goal == ast.GoalKind.EVERY_WAY:
+            self.imports.add("import functools")
+            lines = loop.every_way()
+        elif node.goal == ast.GoalKind.SHORTEST and node.cost is None:
+            self.imports.add("from collections import deque")
+            lines = loop.bfs()
+        else:
+            self.imports.add("import heapq")
+            self.helpers.add("TIE")
+            lines = loop.dijkstra()
+        for text in lines:
+            if text:
+                self.w.line(text)
+            else:
+                self.w.lines.append("")
+
+    def expr_PathOf(self, node: ast.PathOf) -> Code:
+        return Code(f"{self.name(node.name, node.line)}_path")
+
+    def expr_Neighbors(self, node: ast.Neighbors) -> Code:
+        helper = "neighbors8" if node.eight else "neighbors4"
+        self.helpers.add(helper)
+        return self.call(helper, node.grid, node.place)
 
     # --- names and kinds ---
 
@@ -1125,6 +1244,134 @@ class _Emitter:
         helper = "turn_left" if node.way == "left" else "turn_right"
         self.helpers.add(helper)
         return self.call(helper, node.operand)
+
+
+class _SearchLoop:
+    """The loop lines of one search, exactly as in the spec (Emitted loops), as text without indentation.
+
+    `p` is the search's Python name (the prefix of every loop variable) and `star` is `*` when states
+    are tuples. Sub-sentences that were not given leave their part out: no `allowed` check without
+    `Only where`/`Avoiding`, no goal check without `Stop when`, `+ 1` without `Every step costs`, the
+    plain cost as heap key without `Guessing by`.
+    """
+
+    def __init__(self, p: str, star: str, allowed: bool, node: ast.Search) -> None:
+        self.p, self.star, self.allowed = p, star, allowed
+        self.goal = node.stop_when is not None
+        self.cost = node.cost is not None
+        self.guess = node.guess is not None
+        self.path = node.remember_path is not None
+
+    def call(self, suffix: str, state: str) -> str:
+        return f"{self.p}_{suffix}({self.star}{state})"
+
+    def head(self) -> list[str]:
+        p = self.p
+        lines = [f"{p} = None"]
+        if self.path:
+            lines += [f"{p}_path = None", f"{p}_parent = {{s: None for s in {p}_starts}}"]
+        return lines
+
+    def goal_check(self, result: str) -> list[str]:
+        """`if NAME_is_goal(…): NAME = …; break`, walking back into NAME_path when it is remembered."""
+        if not self.goal:
+            return []
+        p = self.p
+        lines = [f"if {self.call('is_goal', f'{p}_state')}:", f"    {p} = {result}"]
+        if self.path:
+            lines += [
+                f"    {p}_path = []",
+                f"    while {p}_state is not None:",
+                f"        {p}_path.append({p}_state)",
+                f"        {p}_state = {p}_parent[{p}_state]",
+                f"    {p}_path.reverse()",
+            ]
+        return lines + ["    break"]
+
+    def parent(self, indent: str) -> list[str]:
+        return [f"{indent}{self.p}_parent[{self.p}_next] = {self.p}_state"] if self.path else []
+
+    def bfs(self) -> list[str]:
+        p = self.p
+        skip = f"{p}_next in {p}_seen"
+        if self.allowed:
+            skip += f" or not {self.call('allowed', f'{p}_next')}"
+        body = [
+            f"{p}_state, {p}_steps = {p}_queue.popleft()",
+            *self.goal_check(f"{p}_steps"),
+            f"for {p}_next in {self.call('next_states', f'{p}_state')}:",
+            f"    if {skip}:",
+            "        continue",
+            f"    {p}_seen.add({p}_next)",
+            *self.parent("    "),
+            f"    {p}_queue.append(({p}_next, {p}_steps + 1))",
+        ]
+        return [
+            *self.head(),
+            f"{p}_seen = set({p}_starts)",
+            f"{p}_queue = deque((s, 0) for s in {p}_starts)",
+            f"while {p}_queue:",
+            *("    " + line for line in body),
+        ]
+
+    def dijkstra(self) -> list[str]:
+        p = self.p
+        start_key = self.call("guess", "s") if self.guess else "0"
+        key = f"{p}_new + {self.call('guess', f'{p}_next')}" if self.guess else f"{p}_new"
+        step = self.call("step_cost", f"{p}_next") if self.cost else "1"
+        allowed = [f"    if not {self.call('allowed', f'{p}_next')}:", "        continue"] if self.allowed else []
+        body = [
+            f"_, _, {p}_cost, {p}_state = heapq.heappop({p}_heap)",
+            f"if {p}_cost > {p}_best[{p}_state]:",
+            "    continue",
+            *self.goal_check(f"{p}_cost"),
+            f"for {p}_next in {self.call('next_states', f'{p}_state')}:",
+            *allowed,
+            f"    {p}_new = {p}_cost + {step}",
+            f"    if {p}_next not in {p}_best or {p}_new < {p}_best[{p}_next]:",
+            f"        {p}_best[{p}_next] = {p}_new",
+            *self.parent("        "),
+            f"        heapq.heappush({p}_heap, ({key}, next(TIE), {p}_new, {p}_next))",
+        ]
+        return [
+            *self.head(),
+            f"{p}_best = {{s: 0 for s in {p}_starts}}",
+            f"{p}_heap = [({start_key}, next(TIE), 0, s) for s in {p}_starts]",
+            f"heapq.heapify({p}_heap)",
+            f"while {p}_heap:",
+            *("    " + line for line in body),
+        ]
+
+    def flood_fill(self) -> list[str]:
+        p = self.p
+        skip = f"{p}_next in {p}"
+        if self.allowed:
+            skip += f" or not {self.call('allowed', f'{p}_next')}"
+        return [
+            f"{p} = {{s: 0 for s in {p}_starts}}",
+            f"{p}_queue = deque({p}_starts)",
+            f"while {p}_queue:",
+            f"    {p}_state = {p}_queue.popleft()",
+            f"    for {p}_next in {self.call('next_states', f'{p}_state')}:",
+            f"        if {skip}:",
+            "            continue",
+            f"        {p}[{p}_next] = {p}[{p}_state] + 1",
+            f"        {p}_queue.append({p}_next)",
+        ]
+
+    def every_way(self) -> list[str]:
+        p = self.p
+        ways = f"sum({p}_ways(n) for n in {self.call('next_states', f'{p}_state')}"
+        ways += f" if {self.call('allowed', 'n')})" if self.allowed else ")"
+        return [
+            "@functools.cache",
+            f"def {p}_ways({p}_state):",
+            f"    if {self.call('is_goal', f'{p}_state')}:",
+            "        return 1",
+            f"    return {ways}",
+            "",
+            f"{p} = sum({p}_ways(s) for s in {p}_starts)",
+        ]
 
 
 def _hashable(expr: ast.Expr, names: frozenset[str]) -> bool:

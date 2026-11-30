@@ -48,7 +48,7 @@ REGISTRY: dict[str, Helper] = {
     "SOUTH_WEST": _direction("SOUTH_WEST", (1, -1)),
     "WEST": _direction("WEST", (0, -1)),
     "NORTH_WEST": _direction("NORTH_WEST", (-1, -1)),
-    # grid functions (M3; only the simple ones are emitted so far)
+    # grid functions (M3)
     "move": Helper(
         "def move(p, d, n=1):\n"
         "    return (p[0] + d[0] * n, p[1] + d[1] * n)"
@@ -70,6 +70,16 @@ REGISTRY: dict[str, Helper] = {
         "            result.append(q)\n"
         "    return result",
         deps=["NORTH", "EAST", "SOUTH", "WEST", "move"],
+    ),
+    "neighbors8": Helper(
+        "def neighbors8(grid, p):\n"
+        "    result = []\n"
+        "    for d in (NORTH, NORTH_EAST, EAST, SOUTH_EAST, SOUTH, SOUTH_WEST, WEST, NORTH_WEST):\n"
+        "        q = move(p, d)\n"
+        "        if 0 <= q[0] < len(grid) and 0 <= q[1] < len(grid[0]):\n"
+        "            result.append(q)\n"
+        "    return result",
+        deps=["NORTH", "NORTH_EAST", "EAST", "SOUTH_EAST", "SOUTH", "SOUTH_WEST", "WEST", "NORTH_WEST", "move"],
     ),
     # spans (M2): inclusive (lo, hi) tuples
     "overlap": Helper(

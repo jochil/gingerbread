@@ -1,0 +1,17 @@
+This is the tale of day 17, 2023.
+The elves unwrapped the gifts as a floorplan called city.
+
+Part one:
+    Search city for the cheapest way, called heat:
+        A state is a place, a heading and a run.
+        Starting from the top-left of city, east, 0.
+        Starting from the top-left of city, south, 0.
+        The next states are:
+            For each turn in (heading turned left, heading turned right):
+                Go to place moved turn, turn, 1.
+            If run is less than 3:
+                Go to place moved heading, heading, run plus 1.
+        Every step costs the digit of city at place.
+        Only where place is inside city.
+        Stop when place is the bottom-right of city.
+    Santa receives a star for heat.
