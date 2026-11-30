@@ -1,1 +1,1132 @@
-"""Gingerbread parser (stub, see docs/SPEC.md)."""
+"""Gingerbread parser: the lexer's sentences -> `ast.Program` (see docs/SPEC.md, Grammar reference).
+
+A hand-written, line-oriented recursive-descent parser in two passes:
+
+1. `_collect_recipes` reads every top-level recipe header (`To WORDS prep params:`), so a recipe may be
+   called before it is defined.
+2. `_Parser` parses everything. Each sentence is tried against the statement forms in the fixed
+   priority order `STATEMENT_FORMS`; the first form that matches the whole sentence wins. With
+   `parse(..., check_unique=True)` every form is tried and more than one match is an AssertionError
+   (the "exactly one parse" property the grammar tests run on every positive sentence).
+
+Expressions use precedence climbing over the 10 levels of the spec; multi-word operators
+(`is at least`, `divided exactly by`, `paired with` ...) are matched as one operator.
+
+How a sentence is matched (spec: Design principles 2-3, Ambiguity rules):
+
+* A leading `then` is always skipped.
+* A narrator (`the elves`, `santa`, `the historian`, `rudolph`, `they`, `we`) is stripped only when a
+  statement verb follows; that verb is then mapped through `lexer.LEMMAS` (`took` -> `take`). If the
+  stripped sentence matches no form but the unstripped one does, the unstripped parse wins.
+* Articles (`the`, `a`, `an`) are skipped only at the ART spots of the EBNF and inside fixed phrases
+  (`the size of`, `a copy of`, `at the front of`, `a star` ...). In a NAME slot `a` and `an` are names.
+* A form that does not match raises `_Fail` with the token position it reached. If no form matches,
+  the failure that got furthest becomes the `GingerbreadError` (ties: the earlier form wins).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from gingerbread import ast as A
+from gingerbread.errors import GingerbreadError
+from gingerbread.lexer import INT, STRING, SYMBOL, WORD, Sentence, Token, lemma
+
+# --- vocabulary ----------------------------------------------------------------------------------
+
+ARTICLES = frozenset({"the", "a", "an"})
+
+#: Narrator words; each may be preceded by an article ("the elves", "elves", "the historian").
+NARRATORS = frozenset({"elves", "historian", "santa", "rudolph", "they", "we"})
+
+KIND_WORDS: dict[str, A.Kind] = {k.value: k for k in A.Kind if k not in (A.Kind.UNKNOWN, A.Kind.ROADS)}
+
+#: Spec, Grammar reference -> Reserved words (the explicit list), plus the kind names, the direction
+#: constants and the narrator words. Decision: `the` is reserved too (it is never a name); `a`, `an`
+#: and `i` are ordinary names.
+RESERVED = (
+    frozenset(
+        (
+            "is called now let be not in and or plus minus times divided exactly by modulo to power of at "
+            "from with for each every where if otherwise while until repeat stop skip report put into take "
+            "remove increase decrease multiply unpack swap search starting go costs only avoiding guessing "
+            "remembering part santa receives star whisper show yes no nice naughty nothing it count add "
+            "rotate join holds default priority front back top total size first last rest turned left right "
+            "around items length match matches read as below down the"
+        ).split()
+    )
+    | frozenset(KIND_WORDS)
+    | {"roads"}
+    | A.DIRECTIONS
+    | NARRATORS
+)
+
+_COMPARE_SYMBOLS = {"==": "eq", "!=": "ne", "<": "lt", ">": "gt", "<=": "le", ">=": "ge"}
+_BOOLS = {"yes": True, "nice": True, "no": False, "naughty": False}
+
+
+# --- cursor --------------------------------------------------------------------------------------
+
+
+class _Fail(Exception):
+    """A form does not match. `pos` is how far it got (-1: its first words did not match)."""
+
+    def __init__(self, pos: int, message: str, token: Token | None = None):
+        super().__init__(message)
+        self.pos = pos
+        self.message = message
+        self.token = token
+
+
+@dataclass
+class _Ctx:
+    """The sentence being parsed: positions for the nodes, and whether it ends in ':'."""
+
+    line: int
+    sentence: str
+    opens_block: bool
+    last: Token  # the final '.' or ':' (for error columns at the end of the sentence)
+
+    @property
+    def pos(self) -> dict:
+        return {"line": self.line, "sentence": self.sentence}
+
+
+class _Cursor:
+    """Position in the tokens of one sentence (without its final '.'/':'), limited to [i, end)."""
+
+    def __init__(self, toks: list[Token], ctx: _Ctx, i: int = 0, end: int | None = None):
+        self.toks = toks
+        self.ctx = ctx
+        self.i = i
+        self.end = len(toks) if end is None else end
+
+    @property
+    def pos(self) -> dict:
+        return self.ctx.pos
+
+    def peek(self, k: int = 0) -> Token | None:
+        j = self.i + k
+        return self.toks[j] if 0 <= j < self.end else None
+
+    def word(self, k: int = 0) -> str | None:
+        t = self.peek(k)
+        return t.value if t is not None and t.kind == WORD else None
+
+    def sym(self, symbol: str, k: int = 0) -> bool:
+        t = self.peek(k)
+        return t is not None and t.kind == SYMBOL and t.value == symbol
+
+    def at(self, *words: str, k: int = 0) -> bool:
+        return all(self.word(k + n) == w for n, w in enumerate(words))
+
+    def accept(self, *words: str) -> bool:
+        if self.at(*words):
+            self.i += len(words)
+            return True
+        return False
+
+    def accept_sym(self, symbol: str) -> bool:
+        if self.sym(symbol):
+            self.i += 1
+            return True
+        return False
+
+    def accept_article(self) -> bool:
+        if self.word() in ARTICLES:
+            self.i += 1
+            return True
+        return False
+
+    def at_end(self) -> bool:
+        return self.i >= self.end
+
+    def found(self) -> str:
+        t = self.peek()
+        return "the end of the sentence" if t is None else f"'{t.text}'"
+
+    def fail(self, message: str):
+        raise _Fail(self.i, message, self.peek())
+
+    def need(self, *words: str) -> None:
+        """The words that identify a form: if they are missing, the form does not apply at all."""
+        if not self.accept(*words):
+            raise _Fail(-1, "")
+
+    def expect(self, *words: str, after: str = "") -> None:
+        if not self.accept(*words):
+            where = f" {after}" if after else ""
+            self.fail(f"expected '{' '.join(words)}'{where}, found {self.found()}")
+
+    def expect_sym(self, symbol: str, after: str = "") -> None:
+        if not self.accept_sym(symbol):
+            where = f" {after}" if after else ""
+            self.fail(f"expected '{symbol}'{where}, found {self.found()}")
+
+    def sub(self, end: int) -> _Cursor:
+        return _Cursor(self.toks, self.ctx, self.i, end)
+
+    def find(self, *words: str) -> int | None:
+        """Index of the first occurrence of the word sequence outside brackets, from here on."""
+        depth = 0
+        for j in range(self.i, self.end):
+            t = self.toks[j]
+            if t.kind == SYMBOL and t.value in "([{":
+                depth += 1
+            elif t.kind == SYMBOL and t.value in ")]}":
+                depth -= 1
+            elif depth == 0 and self.at(*words, k=j - self.i):
+                return j
+        return None
+
+
+@dataclass
+class _Opener:
+    """A sentence ending in ':' that matched a block form; `build` makes the node from the block."""
+
+    tag: str  # "if", "otherwise_if", "otherwise", "part", "recipe" or "block"
+    build: Callable[[tuple], A.Node]
+
+
+@dataclass(frozen=True)
+class _RecipeHeader:
+    words: tuple[str, ...]
+    prep: str
+    params: tuple[A.Param, ...]
+    remembering: bool
+
+
+# --- public API ----------------------------------------------------------------------------------
+
+
+def parse(sentences: list[Sentence], *, check_unique: bool = False) -> A.Program:
+    """Parse the lexer's sentences into a Program. Raises GingerbreadError on the first problem.
+
+    `check_unique` (debug): try every statement form on every sentence and raise AssertionError if
+    more than one matches.
+    """
+    recipes = _collect_recipes(sentences)
+    return _Parser(recipes, check_unique).program(sentences)
+
+
+def _collect_recipes(sentences: list[Sentence]) -> dict[tuple[tuple[str, ...], str], int]:
+    """Pass 1: every top-level recipe header -> number of parameters, keyed by (name words, prep).
+
+    Headers that do not parse are skipped here; pass 2 reports them.
+    """
+    found: dict[tuple[tuple[str, ...], str], int] = {}
+    parser = _Parser({}, False)
+    for s in sentences:
+        if s.indent or s.is_note or not s.opens_block or s.tokens[0].value != "to":
+            continue
+        c = _Cursor(s.tokens[:-1], _Ctx(s.line, s.text, True, s.tokens[-1]))
+        try:
+            header = parser.recipe_header(c)
+        except _Fail:
+            continue
+        found[(header.words, header.prep)] = len(header.params)
+    return found
+
+
+def _error(line: int, message: str, token: Token | None = None) -> GingerbreadError:
+    return GingerbreadError(line=line, message=message, column=token.col if token else None)
+
+
+# --- the parser ----------------------------------------------------------------------------------
+
+
+class _Parser:
+    def __init__(self, recipes: dict[tuple[tuple[str, ...], str], int], check_unique: bool):
+        # longest recipe name first, so the longest known name wins
+        self.recipes = sorted(recipes.items(), key=lambda item: -len(item[0][0]))
+        self.check_unique = check_unique
+
+    # --- program and blocks ----------------------------------------------------------------------
+
+    def program(self, sentences: list[Sentence]) -> A.Program:
+        header: A.Header | None = None
+        shared: list[A.Stmt] = []
+        recipes: list[A.Recipe] = []
+        parts: list[A.Part] = []
+        seen_statement = False
+        i = 0
+        while i < len(sentences):
+            s = sentences[i]
+            if s.indent != 0:
+                raise _error(s.line, "this line is indented, but no sentence ending in ':' comes before it")
+            node, i = self.statement(sentences, i, 0)
+            if isinstance(node, A.Header):
+                if seen_statement or header is not None:
+                    raise _error(s.line, "'This is the tale of day N, YEAR.' must be the first sentence")
+                header = node
+                continue
+            if not isinstance(node, A.Note):
+                seen_statement = True
+            if isinstance(node, A.Part):
+                if any(p.number == node.number for p in parts):
+                    raise _error(s.line, f"there is already a part {node.number}")
+                parts.append(node)
+            elif isinstance(node, A.Recipe):
+                recipes.append(node)
+            else:
+                if isinstance(node, A.Unwrap) and any(isinstance(x, A.Unwrap) for x in shared):
+                    raise _error(s.line, "the gifts are already unwrapped; unwrap them only once")
+                shared.append(node)
+        return A.Program(header, tuple(shared), tuple(recipes), tuple(parts), line=1, sentence="")
+
+    def block(self, sentences: list[Sentence], i: int, indent: int) -> tuple[tuple[A.Stmt, ...], int]:
+        """The statements at `indent`, starting at sentences[i], up to the first shallower line."""
+        body: list[A.Stmt] = []
+        while i < len(sentences) and sentences[i].indent >= indent:
+            s = sentences[i]
+            if s.indent > indent:
+                raise _error(s.line, "this line is indented further than the block it is in")
+            node, i = self.statement(sentences, i, indent)
+            if isinstance(node, (A.Header, A.Part, A.Recipe, A.Unwrap)):
+                what = {
+                    A.Header: "The header 'This is the tale …'",
+                    A.Part: "A part",
+                    A.Recipe: "A recipe ('To …:')",
+                    A.Unwrap: "Unwrapping the gifts",
+                }[type(node)]
+                raise _error(s.line, f"{what} belongs at the top level, not inside a block")
+            body.append(node)
+        return tuple(body), i
+
+    def statement(self, sentences: list[Sentence], i: int, indent: int) -> tuple[A.Node, int]:
+        """Parse sentences[i] (with its block, and for `If` the `Otherwise` branches that follow)."""
+        s = sentences[i]
+        if s.is_note:
+            return A.Note(s.note or "", line=s.line, sentence=s.text), i + 1
+        result = self.sentence(s)
+        if not isinstance(result, _Opener):
+            return result, i + 1
+        if result.tag in ("otherwise", "otherwise_if"):
+            raise _error(s.line, "'Otherwise' must follow an 'If' block at the same indentation")
+        body, i = self.body(sentences, i, indent)
+        if result.tag != "if":
+            return result.build(body), i
+        branches = [result.build(body)]
+        otherwise = None
+        while otherwise is None and i < len(sentences) and sentences[i].indent == indent:
+            nxt = sentences[i]
+            if nxt.is_note or not _starts_with_otherwise(nxt):
+                break
+            more = self.sentence(nxt)
+            body, i = self.body(sentences, i, indent)
+            if more.tag == "otherwise":
+                otherwise = more.build(body)
+            else:
+                branches.append(more.build(body))
+        first = branches[0]
+        return A.If(tuple(branches), otherwise, line=first.line, sentence=first.sentence), i
+
+    def body(self, sentences: list[Sentence], i: int, indent: int) -> tuple[tuple[A.Stmt, ...], int]:
+        """The block after the opener sentences[i]."""
+        s = sentences[i]
+        j = i + 1
+        if j >= len(sentences) or sentences[j].indent <= indent:
+            raise _error(s.line, "a sentence ending in ':' must be followed by a block indented 4 more spaces")
+        if sentences[j].indent > indent + 1:
+            raise _error(sentences[j].line, "this block is indented too far (use 4 more spaces than the line above)")
+        return self.block(sentences, j, indent + 1)
+
+    # --- one sentence: then, narrators, forms ----------------------------------------------------
+
+    def sentence(self, s: Sentence) -> A.Node | _Opener:
+        toks = s.tokens[:-1]
+        ctx = _Ctx(s.line, s.text, s.opens_block, s.tokens[-1])
+        if toks and toks[0].kind == WORD and toks[0].value == "then":
+            toks = toks[1:]
+        n = _narrator_length(toks)
+        if n and n < len(toks) and toks[n].kind == WORD and lemma(toks[n].value):
+            verb = toks[n]
+            stripped = [Token(WORD, lemma(verb.value), verb.text, verb.line, verb.col), *toks[n + 1 :]]
+            try:
+                return self.forms(stripped, ctx)
+            except GingerbreadError as stripped_error:
+                try:
+                    return self.forms(toks, ctx)
+                except GingerbreadError:
+                    raise stripped_error from None
+        return self.forms(toks, ctx)
+
+    def forms(self, toks: list[Token], ctx: _Ctx) -> A.Node | _Opener:
+        """Try the statement forms in priority order on the whole sentence."""
+        failures: list[_Fail] = []
+        matches: list[tuple[str, A.Node | _Opener]] = []
+        for name in STATEMENT_FORMS:
+            c = _Cursor(toks, ctx)
+            try:
+                node = getattr(self, "s_" + name)(c)
+            except _Fail as failure:
+                failures.append(failure)
+                continue
+            if not self.check_unique:
+                return node
+            matches.append((name, node))
+        if matches:
+            assert len(matches) == 1, f"line {ctx.line}: {ctx.sentence!r} matches {[m[0] for m in matches]}"
+            return matches[0][1]
+        best = max(failures, key=lambda f: f.pos)
+        if best.pos < 0:
+            if not toks:
+                raise _error(ctx.line, "this sentence is empty", ctx.last)
+            raise _error(ctx.line, f"I don't know a sentence that starts with '{toks[0].text}'", toks[0])
+        raise _error(ctx.line, best.message, best.token or ctx.last)
+
+    # --- shared pieces ---------------------------------------------------------------------------
+
+    def unexpected(self, c: _Cursor):
+        """Fail on a token that no rule expects here."""
+        if c.at("for", "each"):
+            c.fail(
+                "a generator needs parentheses, e.g. '(EXPR for each NAME in VALUES)', unless it is "
+                "'the sum|product|least|greatest|list|set of EXPR for each NAME in VALUES'"
+            )
+        c.fail(f"unexpected {c.found()} here")
+
+    def end(self, c: _Cursor) -> None:
+        """The form is complete: nothing may follow, and the sentence must end with '.'."""
+        if not c.at_end():
+            self.unexpected(c)
+        if c.ctx.opens_block:
+            raise _Fail(c.end, "this sentence does not open a block; end it with '.' instead of ':'", c.ctx.last)
+
+    def open(self, c: _Cursor) -> None:
+        """The form is complete and opens a block: it must end with ':'."""
+        if not c.at_end():
+            self.unexpected(c)
+        if not c.ctx.opens_block:
+            raise _Fail(c.end, "this sentence opens a block; end it with ':' and indent the lines below", c.ctx.last)
+
+    def name(self, c: _Cursor) -> str:
+        """A NAME slot (articles `a`/`an` are ordinary names here)."""
+        t = c.peek()
+        if t is None or t.kind != WORD:
+            c.fail(f"expected a name, found {c.found()}")
+        if t.value in RESERVED:
+            c.fail(f"'{t.text}' is a reserved word and cannot be a name")
+        c.i += 1
+        return t.value
+
+    def names(self, c: _Cursor) -> tuple[str, ...]:
+        """`NAME {, NAME} [and NAME]`"""
+        result = [self.name(c)]
+        while c.accept_sym(","):
+            result.append(self.name(c))
+        if c.accept("and"):
+            result.append(self.name(c))
+        return tuple(result)
+
+    def loop_names(self, c: _Cursor) -> tuple[str, ...]:
+        """`NAME [and NAME]` (loop and generator variables)."""
+        first = self.name(c)
+        if c.accept("and"):
+            return first, self.name(c)
+        return (first,)
+
+    def whole(self, c: _Cursor, end: int, parse: Callable[[_Cursor], A.Expr]) -> A.Expr:
+        """Parse tokens [c.i, end) completely with `parse`; continue after them."""
+        sub = c.sub(end)
+        node = parse(sub)
+        if not sub.at_end():
+            self.unexpected(sub)
+        c.i = end
+        return node
+
+    def exprlist(self, c: _Cursor) -> tuple[A.Expr, ...]:
+        """`EXPR {, EXPR}`"""
+        items = [self.expr(c)]
+        while c.accept_sym(","):
+            items.append(self.expr(c))
+        return tuple(items)
+
+    def int_value(self, c: _Cursor, what: str) -> int:
+        t = c.peek()
+        if t is None or t.kind != INT:
+            c.fail(f"expected {what}, found {c.found()}")
+        c.i += 1
+        return t.value
+
+    def string_value(self, c: _Cursor, what: str) -> str:
+        t = c.peek()
+        if t is None or t.kind != STRING:
+            c.fail(f"expected {what} in double quotes, found {c.found()}")
+        c.i += 1
+        return t.value
+
+    def kind_follows(self, c: _Cursor, k: int = 0) -> bool:
+        """Does `[ART] KIND` start at c.i + k?"""
+        if c.word(k) in ARTICLES:
+            k += 1
+        return c.word(k) in KIND_WORDS or c.at("map", "of", "roads", k=k)
+
+    def kind(self, c: _Cursor) -> A.Kind:
+        """`[ART] KIND` (`list`, `stocking`, … or `map of roads`)."""
+        c.accept_article()
+        if c.accept("map", "of", "roads"):
+            return A.Kind.ROADS
+        w = c.word()
+        if w not in KIND_WORDS:
+            c.fail(f"expected a kind (list, stocking, ledger, tally, …), found {c.found()}")
+        c.i += 1
+        return KIND_WORDS[w]
+
+    def format(self, c: _Cursor) -> A.Format:
+        """`text | lines | blocks | numbers | number lines | [ART] floorplan`"""
+        if c.accept("number", "lines"):
+            return A.Format.NUMBER_LINES
+        for f in (A.Format.TEXT, A.Format.LINES, A.Format.BLOCKS, A.Format.NUMBERS):
+            if c.accept(f.value):
+                return f
+        start = c.i
+        c.accept_article()
+        if c.accept("floorplan"):
+            return A.Format.FLOORPLAN
+        c.i = start
+        c.fail(f"expected a format (text, lines, blocks, numbers, number lines or a floorplan), found {c.found()}")
+
+    def recipe_header(self, c: _Cursor) -> _RecipeHeader:
+        """`to WORD {WORD} prep param {, param} [and param] [, remembering]` (without the ':')."""
+        c.need("to")
+        words = []
+        while c.peek() is not None and c.peek().kind == WORD and c.word() not in A.PREPOSITIONS:
+            words.append(c.word())
+            c.i += 1
+        if not words or c.word() not in A.PREPOSITIONS:
+            c.fail(
+                "a recipe header looks like 'To NAME WORDS from PARAM and PARAM:' "
+                "(the preposition is from, with, of, for or on)"
+            )
+        prep = c.word()
+        c.i += 1
+        params = [self.param(c)]
+        while not (c.sym(",") and c.word(1) == "remembering"):
+            if c.accept_sym(","):
+                params.append(self.param(c))
+            elif c.accept("and"):
+                params.append(self.param(c))
+                break
+            else:
+                break
+        remembering = False
+        if c.sym(",") and c.word(1) == "remembering":
+            c.i += 2
+            remembering = True
+        return _RecipeHeader(tuple(words), prep, tuple(params), remembering)
+
+    def param(self, c: _Cursor) -> A.Param:
+        name = self.name(c)
+        kind = self.kind(c) if c.accept("as") else None
+        return A.Param(name, kind, **c.pos)
+
+    # --- expressions: levels 1-9 -----------------------------------------------------------------
+
+    def expr(self, c: _Cursor) -> A.Expr:
+        """Level 1: `A if COND, otherwise B`."""
+        then = self.or_(c)
+        if not c.accept("if"):
+            return then
+        cond = self.or_(c)
+        if not (c.sym(",") and c.word(1) == "otherwise"):
+            c.fail(f"expected ', otherwise' after the condition of 'A if COND, otherwise B', found {c.found()}")
+        c.i += 2
+        return A.Conditional(then, cond, self.expr(c), **c.pos)
+
+    def or_(self, c: _Cursor) -> A.Expr:
+        left = self.and_(c)
+        while c.accept("or"):
+            left = A.BinOp("or", left, self.and_(c), **c.pos)
+        return left
+
+    def and_(self, c: _Cursor) -> A.Expr:
+        left = self.not_(c)
+        while c.accept("and"):
+            left = A.BinOp("and", left, self.not_(c), **c.pos)
+        return left
+
+    def not_(self, c: _Cursor) -> A.Expr:
+        if c.accept("not"):
+            return A.UnaryOp("not", self.not_(c), **c.pos)
+        return self.comparison(c)
+
+    def comparison(self, c: _Cursor) -> A.Expr:
+        """Level 5. One comparison; `is called` / `is now` belong to the statement."""
+        left = self.sum_(c)
+        p = c.pos
+        if c.word() == "is" and c.word(1) not in ("called", "now"):
+            c.i += 1
+            if c.accept("not", "in"):
+                return A.BinOp("not_in", left, self.sum_(c), **p)
+            if c.accept("not", "empty"):
+                return A.UnaryOp("not_empty", left, **p)
+            if c.accept("not"):
+                return A.BinOp("ne", left, self.sum_(c), **p)
+            if c.accept("less", "than"):
+                return A.BinOp("lt", left, self.sum_(c), **p)
+            if c.accept("more", "than") or c.accept("greater", "than"):
+                return A.BinOp("gt", left, self.sum_(c), **p)
+            if c.accept("at", "least"):
+                return A.BinOp("ge", left, self.sum_(c), **p)
+            if c.accept("at", "most"):
+                return A.BinOp("le", left, self.sum_(c), **p)
+            if c.accept("in"):
+                return A.BinOp("in", left, self.sum_(c), **p)
+            if c.accept("empty"):
+                return A.UnaryOp("empty", left, **p)
+            if c.accept("between"):
+                low = self.sum_(c)
+                c.expect("and", after="in 'is between A and B'")
+                return A.Between(left, low, self.sum_(c), **p)
+            if c.accept("inside"):
+                return A.Inside(left, self.sum_(c), **p)
+            if c.accept("within"):
+                return A.BinOp("within", left, self.sum_(c), **p)
+            return A.BinOp("eq", left, self.sum_(c), **p)
+        t = c.peek()
+        if t is not None and t.kind == SYMBOL and t.value in _COMPARE_SYMBOLS:
+            c.i += 1
+            return A.BinOp(_COMPARE_SYMBOLS[t.value], left, self.sum_(c), **p)
+        if c.accept("starts", "with"):
+            return A.StringOp("starts_with", (left, self.sum_(c)), **p)
+        if c.accept("ends", "with"):
+            return A.StringOp("ends_with", (left, self.sum_(c)), **p)
+        if c.accept("contains"):
+            return A.StringOp("contains", (left, self.sum_(c)), **p)
+        if c.accept("matches"):
+            pattern = self.string_value(c, "a pattern")
+            return A.Matches(left, pattern, _pattern_names(pattern), **p)
+        if c.accept("shows"):
+            char = self.atom(c)
+            c.expect("at", after="in 'GRID shows X at PLACE'")
+            return A.GridShows(left, char, self.sum_(c), **p)
+        return left
+
+    def sum_(self, c: _Cursor) -> A.Expr:
+        """Level 6: plus, minus."""
+        left = self.product(c)
+        while True:
+            self.no_glued_negative(c)
+            if c.accept("plus") or c.accept_sym("+"):
+                op = "add"
+            elif c.accept("minus") or c.accept_sym("-"):
+                op = "sub"
+            else:
+                return left
+            left = A.BinOp(op, left, self.product(c), **c.pos)
+
+    def no_glued_negative(self, c: _Cursor) -> None:
+        """`x -1` lexes as a name and a negative number: always a mistake for `x - 1`."""
+        t = c.peek()
+        if t is not None and t.kind == INT and t.text.startswith("-") and c.i > 0:
+            before = c.toks[c.i - 1].text
+            raise _error(
+                c.ctx.line,
+                f"'{before} {t.text}' has a number right after a value; to subtract, write "
+                f"'{before} - {t.text[1:]}' with spaces around the minus",
+                t,
+            )
+
+    def product(self, c: _Cursor) -> A.Expr:
+        """Level 7: times, divided by (floor), divided exactly by, modulo."""
+        left = self.power(c)
+        while True:
+            if c.accept("times") or c.accept_sym("*"):
+                op = "mul"
+            elif c.accept("divided", "exactly", "by"):
+                op = "truediv"
+            elif c.accept("divided", "by") or c.accept_sym("/"):
+                op = "floordiv"
+            elif c.accept("modulo") or c.accept_sym("%"):
+                op = "mod"
+            else:
+                return left
+            left = A.BinOp(op, left, self.power(c), **c.pos)
+
+    def power(self, c: _Cursor) -> A.Expr:
+        """Level 8: `to the power of`, `**` (right-associative)."""
+        base = self.unary(c)
+        if c.accept("to", "the", "power", "of") or c.accept("to", "power", "of") or c.accept_sym("**"):
+            return A.BinOp("pow", base, self.power(c), **c.pos)
+        return base
+
+    def unary(self, c: _Cursor) -> A.Expr:
+        """Level 9: `negative X`, `-X`."""
+        if c.accept("negative") or c.accept_sym("-"):
+            return A.UnaryOp("neg", self.unary(c), **c.pos)
+        return self.postfix(c)
+
+    # --- expressions: level 10 -------------------------------------------------------------------
+
+    def postfix(self, c: _Cursor) -> A.Expr:
+        """Level 10: an atom followed by postfix forms, left to right. Their operands are atoms."""
+        left = self.atom(c)
+        p = c.pos
+        while True:
+            if c.word() == "at":
+                if _at_front_or_back(c):  # `at the front of NAME` belongs to Put
+                    return left
+                c.i += 1
+                left = A.Index(left, self.atom(c), **p)
+            elif c.accept("moved"):
+                direction = self.atom(c)
+                count = self.atom(c) if c.accept("by") else None
+                left = A.Moved(left, direction, count, **p)
+            elif c.accept("turned"):
+                way = c.word()
+                if way not in A.TURN_WAYS:
+                    c.fail(f"expected 'left', 'right' or 'around' after 'turned', found {c.found()}")
+                c.i += 1
+                left = A.Turned(left, way, **p)
+            elif c.accept("sorted"):
+                key = self.sum_(c) if c.accept("by") else None
+                left = A.Sorted(left, key, c.accept("descending"), **p)
+            elif c.accept("reversed"):
+                left = A.Reversed(left, **p)
+            elif c.accept("flipped"):
+                left = A.Flipped(left, **p)
+            elif c.accept("merged"):
+                left = A.Merged(left, **p)
+            elif c.accept("trimmed"):
+                left = A.StringOp("trim", (left,), **p)
+            elif c.accept("paired", "with"):
+                left = A.PairedWith(left, self.atom(c), **p)
+            elif c.accept("without", "item"):
+                left = A.WithoutItem(left, self.atom(c), **p)
+            elif c.accept("without"):
+                left = A.BinOp("difference", left, self.atom(c), **p)
+            elif c.accept("shared", "with"):
+                left = A.BinOp("intersect", left, self.atom(c), **p)
+            elif c.accept("joined", "with"):
+                left = A.BinOp("union", left, self.atom(c), **p)
+            elif c.accept("joined", "by"):
+                left = A.StringOp("join", (left, self.atom(c)), **p)
+            elif c.accept("split", "by"):
+                left = A.StringOp("split", (left, self.atom(c)), **p)
+            elif c.accept("read", "as"):
+                left = A.ReadAsFormat(left, self.format(c), **p)
+            elif c.word() == "as" and self.kind_follows(c, 1):
+                c.i += 1
+                left = A.AsKind(left, self.kind(c), **p)
+            elif c.word() == "with" and (replaced := self.try_replace(c, left)) is not None:
+                left = replaced
+            else:
+                return left
+
+    def try_replace(self, c: _Cursor, subject: A.Expr) -> A.Expr | None:
+        """`S with OLD replaced by NEW`; anything else after `with` is not ours (rewind)."""
+        start = c.i
+        c.i += 1
+        try:
+            old = self.atom(c)
+        except _Fail:
+            c.i = start
+            return None
+        if not c.accept("replaced", "by"):
+            c.i = start
+            return None
+        return A.StringOp("replace", (subject, old, self.atom(c)), **c.pos)
+
+    def atom(self, c: _Cursor) -> A.Expr:
+        t = c.peek()
+        p = c.pos
+        if t is None:
+            c.fail("expected a value, but the sentence ends here")
+        if t.kind == INT:
+            node = self.value_form(c)
+            if node is not None:
+                return node
+            c.i += 1
+            return A.Int(t.value, **p)
+        if t.kind == STRING:
+            c.i += 1
+            return A.Str(t.value, **p)
+        if t.kind == SYMBOL and t.value == "(":
+            return self.parenthesized(c)
+        if t.kind == SYMBOL and t.value == "[":
+            c.i += 1
+            return A.List(self.items_until(c, "]"), **p)
+        if t.kind == WORD:
+            if t.value not in ARTICLES:
+                call = self.call(c)
+                if call is not None:
+                    return call
+            node = self.value_form(c)
+            if node is not None:
+                return node
+            w = t.value
+            if w in _BOOLS:
+                c.i += 1
+                return A.Bool(_BOOLS[w], **p)
+            if w == "nothing":
+                c.i += 1
+                return A.Nothing(**p)
+            if w == "it":
+                c.i += 1
+                return A.It(**p)
+            if w in A.DIRECTIONS:
+                c.i += 1
+                return A.Direction(w, **p)
+            if w not in RESERVED:
+                c.i += 1
+                return A.Name(w, **p)
+            c.fail(f"expected a value, found '{t.text}' (a reserved word)")
+        c.fail(f"expected a value, found '{t.text}'")
+
+    def items_until(self, c: _Cursor, closer: str) -> tuple[A.Expr, ...]:
+        """`EXPR {, EXPR} [,]` up to and including `closer`."""
+        items: list[A.Expr] = []
+        while not c.accept_sym(closer):
+            items.append(self.expr(c))
+            if not c.accept_sym(","):
+                c.expect_sym(closer, after="or ','")
+                break
+        return tuple(items)
+
+    def parenthesized(self, c: _Cursor) -> A.Expr:
+        """`(EXPR)`, a tuple `(A, B)`, `()`, or a generator `(EXPR for each X in XS [where C])`."""
+        p = c.pos
+        c.i += 1
+        if c.accept_sym(")"):
+            return A.Tuple((), **p)
+        first = self.expr(c)
+        if c.accept("for", "each"):
+            # Decision: a parenthesized generator has no aggregate word; it becomes agg "list".
+            node = self.generator_rest(c, "list", first)
+            c.expect_sym(")", after="to close the generator")
+            return node
+        if c.accept_sym(")"):
+            return first
+        if not c.accept_sym(","):
+            c.fail(f"expected ')' or ',', found {c.found()}")
+        return A.Tuple((first, *self.items_until(c, ")")), **p)
+
+    def generator_rest(self, c: _Cursor, agg: str, element: A.Expr) -> A.Generator:
+        """After `for each`: `X [and Y] in XS [where COND]`."""
+        names = self.loop_names(c)
+        c.expect("in", after="after 'for each NAME'")
+        iterable = self.sum_(c)
+        where = self.or_(c) if c.accept("where") else None
+        return A.Generator(agg, element, names, iterable, where, **c.pos)
+
+    def call(self, c: _Cursor) -> A.Call | None:
+        """`WORDS prep ARG, ARG and ARG` for a known recipe (longest name first); args at level 6.
+
+        The recipe's parameter count (from pass 1) decides how many `,`/`and` belong to the call.
+        """
+        for (words, prep), arity in self.recipes:
+            if not c.at(*words, prep):
+                continue
+            c.i += len(words) + 1
+            name = " ".join(words)
+            args = [self.sum_(c)]
+            while len(args) < arity:
+                if not (c.accept_sym(",") or c.accept("and")):
+                    c.fail(f"'{name} {prep}' needs {arity} values, separated by ',' and 'and'")
+                args.append(self.sum_(c))
+            return A.Call(name, prep, tuple(args), **c.pos)
+        return None
+
+    # --- expressions: value forms ----------------------------------------------------------------
+
+    def value_form(self, c: _Cursor) -> A.Expr | None:
+        """A value form at c (optionally after an article), or None without consuming anything."""
+        start = c.i
+        if c.word() in ARTICLES:
+            c.i += 1
+        handler = self.value_head(c)
+        if handler is None:
+            c.i = start
+            return None
+        return handler(c)
+
+    def value_head(self, c: _Cursor) -> Callable[[_Cursor], A.Expr] | None:
+        """Find the value form starting at c; consume its head words and return its handler."""
+        t = c.peek()
+        if t is None:
+            return None
+        if (t.kind == INT or (t.kind == WORD and t.value not in RESERVED)) and c.at("most", "common", "in", k=1):
+            c.i += 4
+            count = A.Int(t.value, **c.pos) if t.kind == INT else A.Name(t.value, **c.pos)
+            return lambda c: A.MostCommon(count, self.operand(c), **c.pos)
+        if t.kind == INT:
+            if t.value == 4 and c.at("directions", k=1):
+                c.i += 2
+                return lambda c: A.Directions(False, **c.pos)
+            if t.value == 8 and c.at("neighbors", "of", k=1):
+                c.i += 3
+                return lambda c: self.neighbors(c, eight=True)
+            return None
+        for words, handler in VALUE_HEADS:
+            if c.at(*words) and self.head_ok(c, words):
+                c.i += len(words)
+                return lambda c, handler=handler: handler(self, c)
+        return None
+
+    def head_ok(self, c: _Cursor, words: tuple[str, ...]) -> bool:
+        """Extra lookahead for heads whose first word may also be a name."""
+        k = len(words)
+        if words in (("any",), ("every",)):
+            return c.word(k) is not None and c.word(k) not in RESERVED and c.word(k + 1) in ("in", "and")
+        if words == ("smallest",):
+            return c.word(k) is not None and c.word(k + 1) == "from"
+        return True
+
+    def operand(self, c: _Cursor) -> A.Expr:
+        """The operand of `the X of E`: postfix level (spec: Value forms)."""
+        return self.postfix(c)
+
+    def aggregate(self, c: _Cursor, func: str) -> A.Expr:
+        """`the AGG of E [by KEY]` or the generator `the AGG of EXPR for each X in XS [where C]`."""
+        p = c.pos
+        for_each = _generator_split(c)
+        if for_each is not None:
+            element = self.whole(c, for_each, self.expr)
+            c.i += 2
+            return self.generator_rest(c, func, element)
+        if func not in A.AGGREGATE_FUNCS:
+            c.fail(f"'the {func} of' needs 'for each': the {func} of EXPR for each NAME in VALUES")
+        operand = self.operand(c)
+        key = None
+        if func in ("least", "greatest") and c.accept("by"):
+            key = self.sum_(c)
+        return A.Aggregate(func, operand, key, **p)
+
+    def first_last(self, c: _Cursor, cls: type) -> A.Expr:
+        p = c.pos
+        if c.accept("of"):
+            return cls(self.operand(c), **p)
+        count = self.sum_(c)
+        c.expect("of", after=f"in 'the {cls.__name__.lower()} N of VALUES'")
+        return cls(self.operand(c), count, **p)
+
+    def math2(self, c: _Cursor, func: str) -> A.Expr:
+        """`the gcd of A [and B]`, `the lcm of …`"""
+        first = self.operand(c)
+        if c.accept("and"):
+            return A.MathFunc(func, (first, self.operand(c)), **c.pos)
+        return A.MathFunc(func, (first,), **c.pos)
+
+    def two(self, c: _Cursor, make: Callable[..., A.Expr], middle: str) -> A.Expr:
+        """`HEAD A MIDDLE B` with both operands at postfix level."""
+        first = self.operand(c)
+        c.expect(middle)
+        return make(first, self.operand(c), **c.pos)
+
+    def quantified(self, c: _Cursor, make: Callable[..., A.Expr]) -> A.Expr:
+        """`X [and Y] in XS where COND` (the count of / any / every)."""
+        names = self.loop_names(c)
+        c.expect("in")
+        iterable = self.sum_(c)
+        c.expect("where")
+        return make(names, iterable, self.or_(c), **c.pos)
+
+    def how_many(self, c: _Cursor) -> A.Expr:
+        item = self.sum_(c)
+        c.expect("in", after="in 'how many X in VALUES'")
+        return A.HowMany(item, self.operand(c), **c.pos)
+
+    def items_of(self, c: _Cursor) -> A.Expr:
+        start = self.sum_(c)
+        c.expect("to", after="in 'items I to J of VALUES'")
+        stop = self.sum_(c)
+        c.expect("of", after="in 'items I to J of VALUES'")
+        return A.Items(self.operand(c), start, stop, **c.pos)
+
+    def windows(self, c: _Cursor) -> A.Expr:
+        size = self.sum_(c)
+        c.expect("in", after="in 'the windows of N in VALUES'")
+        return A.Windows(size, self.operand(c), **c.pos)
+
+    def neighbors(self, c: _Cursor, eight: bool) -> A.Expr:
+        place = self.operand(c)
+        c.expect("in", after="in 'the neighbors of PLACE in GRID'")
+        return A.Neighbors(place, self.operand(c), eight, **c.pos)
+
+    def place_where(self, c: _Cursor) -> A.Expr:
+        grid = self.operand(c)
+        c.expect("shows", after="in 'the place where GRID shows X'")
+        return A.PlaceWhere(grid, self.sum_(c), **c.pos)
+
+    def places_in(self, c: _Cursor) -> A.Expr:
+        grid = self.operand(c)
+        char = self.sum_(c) if c.accept("showing") else None
+        return A.GridPlaces(grid, char, **c.pos)
+
+    def road_length(self, c: _Cursor) -> A.Expr:
+        source = self.operand(c)
+        c.expect("to")
+        dest = self.operand(c)
+        c.expect("in")
+        return A.RoadLength(source, dest, self.operand(c), **c.pos)
+
+    def topo_order(self, c: _Cursor) -> A.Expr:
+        roads = self.operand(c)
+        c.expect("by", "dependencies")
+        return A.TopoOrder(roads, **c.pos)
+
+    def smallest(self, c: _Cursor) -> A.Expr:
+        name = self.name(c)
+        c.expect("from")
+        low = self.sum_(c)
+        c.expect("to")
+        high = self.sum_(c)
+        c.expect("where")
+        return A.SmallestWhere(name, low, high, self.or_(c), **c.pos)
+
+    def every_match(self, c: _Cursor) -> A.Expr:
+        pattern = self.string_value(c, "a pattern")
+        c.expect("in")
+        return A.EveryMatch(pattern, self.operand(c), _pattern_names(pattern), **c.pos)
+
+    def position(self, c: _Cursor) -> A.Expr:
+        item = self.operand(c)
+        c.expect("in", after="in 'the position of X in S'")
+        return A.StringOp("position", (item, self.operand(c)), **c.pos)
+
+    # --- statement forms (tried in the order of STATEMENT_FORMS) ---------------------------------
+
+    def s_let(self, c: _Cursor) -> A.Stmt:
+        """`Let NAME be EXPR.` (`… be EXPR as a KIND.` gives Let(value=AsKind), see ast.py)"""
+        c.need("let")
+        name = self.name(c)
+        c.expect("be", after="after 'Let NAME'")
+        value = self.expr(c)
+        self.end(c)
+        return A.Let(name, value, **c.pos)
+
+
+#: The fixed priority order of statement forms (method `s_<name>` of `_Parser`); first match wins.
+STATEMENT_FORMS: list[str] = [
+    "let",
+]
+
+
+def _op(cls: type, *fixed) -> Callable[[_Parser, _Cursor], A.Expr]:
+    """Handler for `the X of E`: cls(*fixed, operand)."""
+    return lambda s, c: cls(*fixed, s.operand(c), **c.pos)
+
+
+def _wrap1(cls: type, *fixed) -> Callable[[_Parser, _Cursor], A.Expr]:
+    """Handler for `the X of E` whose node takes the operand inside a tuple: cls(*fixed, (operand,))."""
+    return lambda s, c: cls(*fixed, (s.operand(c),), **c.pos)
+
+
+#: Value forms: (head words, handler(parser, cursor)) in match order (longer heads first where they
+#: share words). An article before the head is optional.
+VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] = [
+    (("square", "root", "of"), _wrap1(A.MathFunc, "sqrt")),
+    (("deep", "copy", "of"), lambda s, c: A.Copy(s.operand(c), True, **c.pos)),
+    (("copy", "of"), lambda s, c: A.Copy(s.operand(c), **c.pos)),
+    (("number", "of", "groups", "in"), _op(A.GroupCount)),
+    (("number", "in"), _op(A.Conversion, "number_in")),
+    (("numbers", "in"), _op(A.Conversion, "numbers_in")),
+    (("length", "of", "road", "from"), lambda s, c: s.road_length(c)),
+    (("length", "of"), _op(A.SpanLength)),
+    (("inner", "points", "of", "polygon"), _op(A.PolygonInnerPoints)),
+    (("area", "of", "polygon"), _op(A.PolygonArea)),
+    (("first",), lambda s, c: s.first_last(c, A.First)),
+    (("last",), lambda s, c: s.first_last(c, A.Last)),
+    *(((agg, "of"), lambda s, c, agg=agg: s.aggregate(c, agg)) for agg in sorted(A.GENERATOR_AGGS)),
+    (("size", "of"), _op(A.Size)),
+    (("rest", "of"), _op(A.Rest)),
+    (("top", "of"), _op(A.Top)),
+    (("total", "of"), _op(A.Total)),
+    (("keys", "of"), _op(A.Keys)),
+    (("values", "of"), _op(A.Values)),
+    (("words", "of"), _wrap1(A.StringOp, "words")),
+    (("characters", "of"), _wrap1(A.StringOp, "characters")),
+    (("digits", "of"), _op(A.Conversion, "digits")),
+    (("digit", "of"), _op(A.Conversion, "digit")),
+    (("text", "of"), _op(A.Conversion, "text")),
+    (("absolute", "of"), _wrap1(A.MathFunc, "absolute")),
+    (("sign", "of"), _wrap1(A.MathFunc, "sign")),
+    (("gcd", "of"), lambda s, c: s.math2(c, "gcd")),
+    (("lcm", "of"), lambda s, c: s.math2(c, "lcm")),
+    (("distance", "from"), lambda s, c: s.two(c, lambda a, b, **p: A.MathFunc("distance", (a, b), **p), "to")),
+    (("position", "of"), lambda s, c: s.position(c)),
+    (("windows", "of"), lambda s, c: s.windows(c)),
+    (("count", "of"), lambda s, c: s.quantified(c, A.CountWhere)),
+    (("how", "many"), lambda s, c: s.how_many(c)),
+    (("any",), lambda s, c: s.quantified(c, lambda *a, **p: A.AnyAll("any", *a, **p))),
+    (("every", "direction"), lambda s, c: A.Directions(True, **c.pos)),
+    (("every", "match", "of"), lambda s, c: s.every_match(c)),
+    (("every",), lambda s, c: s.quantified(c, lambda *a, **p: A.AnyAll("every", *a, **p))),
+    (("items",), lambda s, c: s.items_of(c)),
+    (("height", "of"), _op(A.Height)),
+    (("width", "of"), _op(A.Width)),
+    (("columns", "of"), _op(A.Columns)),
+    *(((corner, "of"), _op(A.Corner, corner)) for corner in sorted(A.CORNERS)),
+    (("direction", "called"), lambda s, c: A.DirectionCalled(s.atom(c), **c.pos)),
+    (("place", "where"), lambda s, c: s.place_where(c)),
+    (("places", "in"), lambda s, c: s.places_in(c)),
+    (("places", "of"), _op(A.RoadPlaces)),
+    (("neighbors", "of"), lambda s, c: s.neighbors(c, eight=False)),
+    (("span", "from"), lambda s, c: s.two(c, A.SpanRange, "to")),
+    (("overlap", "of"), lambda s, c: s.two(c, A.Overlap, "and")),
+    (("groups", "of"), _op(A.Groups)),
+    (("roads", "from"), lambda s, c: s.two(c, A.RoadsFrom, "in")),
+    (("order", "of"), lambda s, c: s.topo_order(c)),
+    (("smallest",), lambda s, c: s.smallest(c)),
+    (("path", "of"), lambda s, c: A.PathOf(s.name(c), **c.pos)),
+]
+
+
+# --- helpers -------------------------------------------------------------------------------------
+
+
+def _narrator_length(toks: list[Token]) -> int:
+    """Number of tokens of a leading narrator (`[ART] NARRATOR`), or 0."""
+    k = 1 if toks and toks[0].kind == WORD and toks[0].value in ARTICLES else 0
+    if len(toks) > k and toks[k].kind == WORD and toks[k].value in NARRATORS:
+        return k + 1
+    return 0
+
+
+def _starts_with_otherwise(s: Sentence) -> bool:
+    words = [t.value for t in s.tokens[:2] if t.kind == WORD]
+    return bool(words) and (words[0] == "otherwise" or words[:2] == ["then", "otherwise"])
+
+
+def _at_front_or_back(c: _Cursor) -> bool:
+    """Is c at `at [the] front|back of` (the fixed phrase of Put, tried before indexing)?"""
+    k = 2 if c.word(1) in ARTICLES else 1
+    return c.word(k) in ("front", "back") and c.word(k + 1) == "of"
+
+
+def _generator_split(c: _Cursor) -> int | None:
+    """Index of the `for each` that makes `the AGG of …` a generator, or None.
+
+    Scans the current expression only: it stops at a ',', 'if' or closing bracket outside brackets.
+    """
+    depth = 0
+    for j in range(c.i, c.end):
+        t = c.toks[j]
+        if t.kind == SYMBOL and t.value in "([{":
+            depth += 1
+        elif t.kind == SYMBOL and t.value in ")]}":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and t.kind == SYMBOL and t.value == ",":
+            return None
+        elif depth == 0 and t.kind == WORD and t.value == "if":
+            return None
+        elif depth == 0 and t.kind == WORD and t.value == "for" and c.at("each", k=j + 1 - c.i):
+            return j
+    return None
+
+
+def _pattern_names(pattern: str) -> tuple[str, ...]:
+    """Every `{name}` placeholder of a pattern, in order (`_` included)."""
+    names = []
+    i = 0
+    while (start := pattern.find("{", i)) != -1:
+        stop = pattern.find("}", start)
+        if stop == -1:
+            break
+        names.append(pattern[start + 1 : stop].strip())
+        i = stop + 1
+    return tuple(names)
