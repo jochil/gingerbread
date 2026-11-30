@@ -1738,7 +1738,7 @@ Let mid be a is between 1 and 5.
 | `a is greater than 0`, `a > 0` | `a > 0` |
 | `a is in xs`, `a is not in xs` | `a in xs, a not in xs` |
 | `xs is empty`, `xs is not empty` | `len(xs) == 0, len(xs) > 0` |
-| `not a is 3` | `not a == 3` |
+| `not a is 3` | `a != 3` |
 | `a is between 1 and 5` | `1 <= a <= 5` |
 
 * `is` means `==` inside a condition. The symbols `== != < > <= >=` work too.
@@ -1786,7 +1786,7 @@ Repeat forever:
 | `For every x below 4:` | `for x in range(4):` |
 | `Repeat 3 times:` | `for _ in range(3):` |
 | `While n is less than 100:` | `while n < 100:` |
-| `Until n is 0:` | `while not n == 0:` |
+| `Until n is 0:` | `while n != 0:` |
 | `Repeat forever:` | `while True:` |
 | `Stop.` | `break` |
 | `Skip.` | `continue` |
