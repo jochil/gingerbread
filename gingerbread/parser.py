@@ -497,6 +497,14 @@ class _Parser:
                 "a generator needs parentheses, e.g. '(EXPR for each NAME in VALUES)', unless it is "
                 "'the sum|product|least|greatest|list|set of EXPR for each NAME in VALUES'"
             )
+        prev = c.word(-1)
+        if prev is not None and c.word(-2) not in ARTICLES:
+            for words, _ in VALUE_HEADS:
+                if len(words) > 1 and words[0] == prev and words not in ARTICLE_OPTIONAL_HEADS and c.at(*words[1:]):
+                    c.fail(
+                        f"unexpected {c.found()} here: '{prev}' is read as a name; "
+                        f"for the value form write 'the {' '.join(words)} …'"
+                    )
         c.fail(f"unexpected {c.found()} here")
 
     def end(self, c: _Cursor) -> None:
@@ -976,16 +984,21 @@ class _Parser:
     def value_form(self, c: _Cursor) -> A.Expr | None:
         """A value form at c (optionally after an article), or None without consuming anything."""
         start = c.i
-        if c.word() in ARTICLES:
+        article = c.word() in ARTICLES
+        if article:
             c.i += 1
-        handler = self.value_head(c)
+        handler = self.value_head(c, article)
         if handler is None:
             c.i = start
             return None
         return handler(c)
 
-    def value_head(self, c: _Cursor) -> Callable[[_Cursor], A.Expr] | None:
-        """Find the value form starting at c; consume its head words and return its handler."""
+    def value_head(self, c: _Cursor, article: bool = True) -> Callable[[_Cursor], A.Expr] | None:
+        """Find the value form starting at c; consume its head words and return its handler.
+
+        Without an `article` before it, only heads in ARTICLE_OPTIONAL_HEADS match: an ordinary head
+        word could be a name (`the first height of rows`; spec: Decisions, "Article before a value form").
+        """
         t = c.peek()
         if t is None:
             return None
@@ -1002,7 +1015,7 @@ class _Parser:
                 return lambda c: self.neighbors(c, eight=True)
             return None
         for words, handler in VALUE_HEADS:
-            if c.at(*words) and self.head_ok(c, words):
+            if c.at(*words) and (article or words in ARTICLE_OPTIONAL_HEADS) and self.head_ok(c, words):
                 c.i += len(words)
                 return lambda c, handler=handler: handler(self, c)
         return None
@@ -2007,7 +2020,7 @@ def _wrap1(cls: type, *fixed) -> Callable[[_Parser, _Cursor], A.Expr]:
 
 
 #: Value forms: (head words, handler(parser, cursor)) in match order (longer heads first where they
-#: share words). An article before the head is optional.
+#: share words). An article before the head is optional only for ARTICLE_OPTIONAL_HEADS.
 VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] = [
     (("square", "root", "of"), _wrap1(A.MathFunc, "sqrt")),
     (("deep", "copy", "of"), lambda s, c: A.Copy(s.operand(c), True, **c.pos)),
@@ -2066,6 +2079,21 @@ VALUE_HEADS: list[tuple[tuple[str, ...], Callable[[_Parser, _Cursor], A.Expr]]] 
     (("smallest",), lambda s, c: s.smallest(c)),
     (("path", "of"), lambda s, c: A.PathOf(s.name(c), **c.pos)),
 ]
+
+
+#: Heads that match without an article although their first word is not reserved:
+#: * `how many X in xs` and `any X in xs where …`: the spec writes them without an article, and their
+#:   head cannot be mistaken for a name (`how` needs `many`; `any` needs `NAME in|and`, see head_ok).
+#: * `sum of`: the spec decision names it with the reserved heads, and `Report sum of xs.` is common
+#:   prose. `sum` itself stays a name (a recipe may be called `sum`), so a name `sum` directly before
+#:   `of` still reads as this form; write `the sum` for the aggregate and avoid naming a value `sum`.
+_ARTICLE_FREE_HEADS = frozenset({("how", "many"), ("any",), ("sum", "of")})
+
+#: Heads that match without an article before them (spec: Decisions, "Article before a value form"):
+#: every head whose first word is reserved (so it is never a name), and the exceptions above. Every
+#: other head (`height of`, `values of`, `position of`, …) needs `the` (or `a`/`an`), because its first
+#: word is an ordinary name: `the first height of rows`, `items 0 to height of rows`.
+ARTICLE_OPTIONAL_HEADS = frozenset(words for words, _ in VALUE_HEADS if words[0] in RESERVED) | _ARTICLE_FREE_HEADS
 
 
 # --- helpers -------------------------------------------------------------------------------------

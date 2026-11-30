@@ -12,14 +12,16 @@ Z = {"line": 0, "sentence": ""}
 NARRATORS = ["The elves", "Elves", "Santa", "The Historian", "Historian", "Rudolph", "They", "We"]
 
 #: Each group: sentences that must give the identical AST (first = base). Article variants are written
-#: out; `then`, narrators and verb forms are added by `variants()`.
+#: out; `then`, narrators and verb forms are added by `variants()`. Article-less variants use reserved
+#: heads only (or `sum of`): before an ordinary head word the article is required.
 CORPUS = [
     ["Let n be the size of xs.", "Let n be size of xs."],
-    ["Let c be a copy of xs.", "Let c be copy of xs."],
-    ["Let c be a deep copy of xs.", "Let c be deep copy of xs."],
+    ["Let c be a copy of xs.", "Let c be the copy of xs."],
+    ["Let c be a deep copy of xs.", "Let c be the deep copy of xs."],
     ["Let s be xs as a stocking.", "Let s be xs as stocking.", "Let s be xs as the stocking."],
     ["Let x be the sum of y for each y in ys.", "Let x be sum of y for each y in ys."],
-    ["Let p be the top-left of grid.", "Let p be top-left of grid."],
+    ["Let p be the top-left of grid.", "Let p be a top-left of grid."],
+    ["Let n be the length of xs.", "Let n be length of xs."],
     ["Let k be the 3 most common in counts.", "Let k be 3 most common in counts."],
     ["Let d be the four directions.", "Let d be four directions."],
     ["Let y be x to the power of 2.", "Let y be x to power of 2."],
@@ -51,7 +53,8 @@ CORPUS = [
     ],
     ["Santa receives a star for x.", "Santa receives star for x.", "Santa receives the star for x."],
     ["If the size of xs is 0:", "If size of xs is 0:"],
-    ["For each x in the words of s:", "For each x in words of s:"],
+    ["For each x in the words of s:", "For each x in a words of s:"],
+    ["For each x in the rest of xs:", "For each x in rest of xs:"],
     ["x is now the rest of xs.", "x is now rest of xs."],
     ["Stop."],
 ]
