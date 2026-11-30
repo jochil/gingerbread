@@ -180,18 +180,329 @@ def bind(program: A.Program) -> A.CheckedProgram:
 # --- the cases ----------------------------------------------------------------------------------------
 
 
+def unwrap_text(g: Gb):
+    return g.program(
+        g(1, A.Unwrap, Format.TEXT, "puzzle"),
+        parts=(
+            g.part(3, 1, g(4, A.Answer, x(A.Size, n("puzzle")))),
+            g.part(6, 2, g(7, A.Answer, sop("words", n("puzzle")))),
+        ),
+    )
 
 
+def unwrap_numbers(g: Gb):
+    return g.program(
+        g(1, A.Unwrap, Format.NUMBERS, "values"),
+        parts=(g.part(3, 1, g(4, A.Answer, agg("sum", n("values")))),),
+    )
 
 
+def unwrap_number_lines(g: Gb):
+    return g.program(
+        g(1, A.Unwrap, Format.NUMBER_LINES, "reports"),
+        parts=(
+            g.part(3, 1, g(4, A.Answer, agg("sum", x(A.First, n("reports"))))),
+            g.part(6, 2, g(7, A.Answer, x(A.Size, n("reports")))),
+        ),
+    )
 
 
+def unwrap_floorplan(g: Gb):
+    return g.program(
+        g(1, A.Unwrap, Format.FLOORPLAN, "grid"),
+        parts=(
+            g.part(3, 1, g(4, A.Answer, x(A.Size, n("grid")))),
+            g.part(6, 2, g(7, A.Answer, x(A.Index, n("grid"), tup(i(1), i(2))))),
+        ),
+    )
 
 
+def unwrap_blocks(g: Gb):
+    def section(k, fmt):
+        return x(A.ReadAsFormat, x(A.Index, n("sections"), i(k)), fmt)
+
+    return g.program(
+        g(1, A.Unwrap, Format.BLOCKS, "sections"),
+        g(2, A.Let, "rules", section(0, Format.NUMBER_LINES)),
+        g(3, A.Let, "updates", section(1, Format.LINES)),
+        g(4, A.Let, "picture", section(2, Format.FLOORPLAN)),
+        g(5, A.Let, "all", section(1, Format.NUMBERS)),
+        g(6, A.Let, "memo", x(A.ReadAsFormat, s("7 8\n9"), Format.NUMBER_LINES)),
+        parts=(
+            g.part(8, 1, g(9, A.Answer, agg("sum", x(A.First, n("rules"))))),
+            g.part(
+                11,
+                2,
+                g(12, A.Whisper, (n("updates"), n("picture"))),
+                g(13, A.Whisper, (section(2, Format.TEXT),)),
+                g(14, A.Answer, op("add", agg("sum", n("all")), agg("sum", x(A.Last, n("memo"))))),
+            ),
+        ),
+    )
 
 
+def variables(g: Gb):
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Let, "total", i(10)),
+                g(5, A.Assign, i(3), "step"),
+                g(6, A.Reassign, "total", op("add", n("total"), n("step"))),
+                g(7, A.Update, "increase", n("total")),
+                g(8, A.Update, "increase", n("total"), op("mul", n("step"), i(2))),
+                g(9, A.Update, "decrease", n("total"), i(1)),
+                g(10, A.Update, "multiply", n("total"), i(2)),
+                g(11, A.Create, Kind.LIST, "xs", items=(i(1), i(2), i(3))),
+                g(12, A.IndexAssign, n("xs"), i(0), n("total")),
+                g(13, A.Update, "increase", x(A.Index, n("xs"), i(1)), i(5)),
+                g(14, A.Let, "len", op("add", x(A.Size, n("xs")), x(A.Size, n("rows")))),
+                g(
+                    15,
+                    A.Answer,
+                    op("add", op("add", x(A.Index, n("xs"), i(0)), x(A.Index, n("xs"), i(1))), n("len")),
+                ),
+            ),
+        ),
+    )
 
 
+def operators(g: Gb):
+    a, b, c = n("a"), n("b"), n("c")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Let, "a", i(7)),
+                g(5, A.Let, "b", i(-2)),
+                g(6, A.Let, "c", op("mul", op("add", a, b), i(3))),
+                g(7, A.Let, "d", op("add", a, op("mul", b, i(3)))),
+                g(8, A.Let, "e", un("neg", op("add", a, b))),
+                g(9, A.Let, "f", op("floordiv", i(-7), i(2))),
+                g(10, A.Let, "g", op("truediv", i(7), i(2))),
+                g(11, A.Let, "h", op("mod", i(-7), i(3))),
+                g(12, A.Let, "k", op("pow", i(2), op("pow", i(3), i(2)))),
+                g(13, A.Let, "m", op("pow", op("pow", i(2), i(3)), i(2))),
+                g(14, A.Let, "n", op("sub", a, op("sub", b, c))),
+                g(15, A.Whisper, tuple(n(v) for v in "cdefghkmn")),
+                g(16, A.Let, "big", x(A.Conditional, a, op("gt", a, b), b)),
+                g(
+                    17,
+                    A.Let,
+                    "ok",
+                    op("or", op("and", op("ge", a, i(7)), un("not", op("le", b, i(-3)))), op("in", a, lst(i(1), i(2)))),
+                ),
+                g(18, A.Let, "mid", x(A.Between, a, b, i(10))),
+                g(19, A.Let, "lonely", un("empty", lst())),
+                g(20, A.Let, "crowded", un("not_empty", n("rows"))),
+                g(21, A.Let, "odd", op("ne", op("mod", a, i(2)), i(0))),
+                g(22, A.Whisper, tuple(n(v) for v in ("big", "ok", "mid", "lonely", "crowded", "odd"))),
+                g(23, A.Answer, op("eq", op("lt", a, b), op("gt", b, a))),
+            ),
+        ),
+    )
+
+
+def control(g: Gb):
+    total, nn = n("total"), n("n")
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Assign, i(0), "total"),
+                g(
+                    5,
+                    A.ForEach,
+                    ("row",),
+                    n("rows"),
+                    (
+                        g.if_(
+                            g.branch(6, op("eq", n("row"), s("skip")), g(7, A.Skip)),
+                            g.branch(8, op("eq", n("row"), s("stop")), g(9, A.Stop)),
+                            g.branch(10, op("gt", x(A.Size, n("row")), i(3)), g(11, A.Update, "increase", total, i(10))),
+                            otherwise=g.otherwise(12, g(13, A.Update, "increase", total)),
+                        ),
+                    ),
+                ),
+                g(14, A.ForEach, ("row",), n("rows"), (g(15, A.Update, "increase", total, n("i")),), index_name="i"),
+                g(16, A.ForFromTo, "x", i(1), i(3), (g(17, A.Update, "increase", total, n("x")),)),
+                g(18, A.ForFromTo, "x", i(3), i(1), (g(19, A.Update, "multiply", total, n("x")),), descending=True),
+                g(20, A.ForBelow, "x", i(2), (g(21, A.Update, "decrease", total, n("x")),)),
+                g(22, A.Repeat, i(2), (g(23, A.Update, "increase", total),)),
+                g(24, A.Let, "n", i(0)),
+                g(25, A.While, op("lt", nn, i(5)), (g(26, A.Update, "increase", nn),)),
+                g(
+                    27,
+                    A.While,
+                    op("or", op("eq", nn, i(0)), op("lt", nn, i(0))),
+                    (g(28, A.Update, "decrease", nn, i(2)),),
+                    negate=True,
+                ),
+                g(
+                    29,
+                    A.Repeat,
+                    None,
+                    (
+                        g(30, A.Update, "increase", nn),
+                        g.if_(g.branch(31, op("ge", nn, i(3)), g(32, A.Stop))),
+                    ),
+                ),
+                g(
+                    33,
+                    A.ForEach,
+                    ("a", "b"),
+                    lst(tup(i(1), i(2)), tup(i(3), i(4))),
+                    (g(34, A.Update, "increase", total, op("mul", n("a"), n("b"))),),
+                ),
+                g(35, A.Answer, op("add", total, nn)),
+            ),
+        ),
+    )
+
+
+def values(g: Gb):
+    xs, xx, rows = n("xs"), n("x"), n("rows")
+
+    def gen(agg_name, element, where=None):
+        return x(A.Generator, agg_name, element, ("x",), xs, where)
+
+    def math(func, *args):
+        return x(A.MathFunc, func, args)
+
+    return g.program(
+        g(1, A.Unwrap, Format.NUMBER_LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Let, "xs", x(A.First, rows)),
+                g(5, A.Let, "p", tup(i(1), i(2))),
+                g(6, A.Let, "q", tup(i(4), i(-2))),
+                g(7, A.Whisper, (agg("sum", xs), agg("product", xs), agg("least", xs), agg("greatest", xs))),
+                g(8, A.Let, "low", agg("least", xs, op("mod", IT, i(4)))),
+                g(9, A.Let, "high", agg("greatest", rows, agg("sum", IT))),
+                g(10, A.Let, "squares", gen("sum", op("mul", xx, xx), op("gt", xx, i(2)))),
+                g(11, A.Let, "bumped", gen("list", op("add", xx, i(1)))),
+                g(12, A.Let, "parities", gen("set", op("mod", xx, i(2)))),
+                g(13, A.Let, "prod", gen("product", xx)),
+                g(14, A.Let, "smallest", gen("least", xx)),
+                g(15, A.Let, "largest", gen("greatest", xx)),
+                g(
+                    16,
+                    A.Whisper,
+                    tuple(n(v) for v in ("low", "high", "squares", "bumped", "parities", "prod", "smallest", "largest")),
+                ),
+                g(
+                    17,
+                    A.Whisper,
+                    (
+                        x(A.Index, xs, i(1)),
+                        x(A.Items, xs, i(1), i(2)),
+                        x(A.First, xs, i(2)),
+                        x(A.Last, xs),
+                        x(A.Last, xs, i(2)),
+                        x(A.Rest, xs),
+                    ),
+                ),
+                g(18, A.Let, "ones", x(A.HowMany, i(1), xs)),
+                g(19, A.Let, "big", x(A.CountWhere, ("x",), xs, op("ge", xx, i(3)))),
+                g(20, A.Let, "has", x(A.AnyAll, "any", ("x",), xs, op("eq", xx, i(5)))),
+                g(21, A.Let, "positive", x(A.AnyAll, "every", ("x",), xs, op("gt", xx, i(0)))),
+                g(22, A.Whisper, (x(A.Size, xs), n("ones"), n("big"), n("has"), n("positive"))),
+                g(
+                    23,
+                    A.Whisper,
+                    (x(A.PairedWith, xs, x(A.Last, rows)), x(A.WithoutItem, xs, i(0)), x(A.Windows, i(2), xs)),
+                ),
+                g(
+                    24,
+                    A.Whisper,
+                    (
+                        x(A.Sorted, xs),
+                        x(A.Sorted, xs, un("neg", IT)),
+                        x(A.Sorted, xs, descending=True),
+                        x(A.Reversed, xs),
+                    ),
+                ),
+                g(25, A.Whisper, (x(A.Sorted, xs, op("mod", IT, i(3)), True),)),
+                g(26, A.Whisper, (x(A.Copy, xs), x(A.Copy, rows, True))),
+                g(
+                    27,
+                    A.Whisper,
+                    (math("absolute", i(-5)), math("sign", i(-5)), math("gcd", i(12), i(18)), math("lcm", xs)),
+                ),
+                g(28, A.Whisper, (math("sqrt", i(17)), math("distance", n("p"), n("q")))),
+                g(29, A.Answer, op("add", agg("sum", xs), i(1))),
+            ),
+        ),
+    )
+
+
+def strings(g: Gb):
+    head = n("head")
+    second = x(A.Index, n("rows"), i(1))
+    return g.program(
+        g(1, A.Unwrap, Format.LINES, "rows"),
+        parts=(
+            g.part(
+                3,
+                1,
+                g(4, A.Let, "head", x(A.First, n("rows"))),
+                g(5, A.Let, "pieces", sop("words", s("to be or"))),
+                g(6, A.Let, "letters", sop("characters", head)),
+                g(7, A.Let, "fields", sop("split", head, s(","))),
+                g(8, A.Let, "glued", sop("join", lst(i(1), i(2), i(3)), s("-"))),
+                g(9, A.Let, "changed", sop("replace", head, s(","), s(";"))),
+                g(10, A.Let, "tidy", sop("trim", s("  pad  "))),
+                g(11, A.Whisper, tuple(n(v) for v in ("pieces", "letters", "fields", "glued", "changed", "tidy"))),
+                g(
+                    12,
+                    A.Let,
+                    "flags",
+                    lst(sop("starts_with", head, s("a")), sop("ends_with", head, s("z")), sop("contains", head, s(","))),
+                ),
+                g(13, A.Let, "spot", sop("position", s(","), head)),
+                g(14, A.Let, "num", x(A.Conversion, "number_in", second)),
+                g(15, A.Let, "nums", x(A.Conversion, "numbers_in", second)),
+                g(16, A.Let, "ds", x(A.Conversion, "digits", i(4096))),
+                g(17, A.Let, "d", x(A.Conversion, "digit", s("7"))),
+                g(18, A.Let, "label", x(A.Conversion, "text", i(42))),
+                g(19, A.Whisper, tuple(n(v) for v in ("flags", "spot", "num", "nums", "ds", "d", "label"))),
+                g(20, A.Answer, op("add", n("num"), n("d"))),
+            ),
+        ),
+    )
+
+
+def output(g: Gb):
+    return g.program(
+        g.note(2),
+        g(3, A.Unwrap, Format.LINES, "rows"),
+        header=A.Header(3, 2025, **g.pos(1)),
+        parts=(
+            g.part(
+                5,
+                1,
+                g.note(6),
+                g(7, A.Whisper, (s("rows:"), x(A.Size, n("rows")))),
+                g(8, A.Show, "rows"),
+                g(9, A.Answer, x(A.Size, n("rows"))),
+            ),
+            g.part(
+                11,
+                2,
+                g(12, A.Let, "grid", x(A.Generator, "list", sop("characters", n("row")), ("row",), n("rows"))),
+                g(13, A.Show, "grid"),
+                g(14, A.Answer, x(A.Nothing)),
+            ),
+        ),
+    )
 
 
 
@@ -205,12 +516,70 @@ def bind(program: A.Program) -> A.CheckedProgram:
 BUILDERS = {
     f.__name__: f
     for f in (
+        unwrap_text,
+        unwrap_numbers,
+        unwrap_number_lines,
+        unwrap_floorplan,
+        unwrap_blocks,
+        variables,
+        operators,
+        control,
+        values,
+        strings,
+        output,
     )
 }
 
 # What each expected file prints on NAME.input.
 EXPECTED_STDOUT = {
     "example1_2025_day07": "part1: 21\npart2: 40\n",
+    "unwrap_text": "part1: 21\npart2: ['hello', 'brave', 'new', 'world']\n",
+    "unwrap_numbers": "part1: 16\npart2: None\n",
+    "unwrap_number_lines": "part1: 11\npart2: 3\n",
+    "unwrap_floorplan": "part1: 2\npart2: S\n",
+    "unwrap_blocks": (
+        "part1: 100\n"
+        "['75,47,61', '97,61,53'] [['#', '.', '#'], ['.', '#', '.']]\n"
+        "#.#\n"
+        ".#.\n"
+        "part2: 403\n"
+    ),
+    "variables": "part1: 50\npart2: None\n",
+    "operators": (
+        "15 1 -5 -4 3.5 2 512 64 24\n"
+        "7 True True True True True\n"
+        "part1: True\n"
+        "part2: None\n"
+    ),
+    "control": "part1: 216\npart2: None\n",
+    "values": (
+        "14 60 1 5\n"
+        "4 [9, 2, 6] 50 [4, 2, 5, 2, 6] {0, 1} 60 1 5\n"
+        "1 [1, 4] [3, 1] 5 [1, 5] [1, 4, 1, 5]\n"
+        "5 2 3 True True\n"
+        "[(3, 9), (1, 2), (4, 6)] [1, 4, 1, 5] [(3, 1), (1, 4), (4, 1), (1, 5)]\n"
+        "[1, 1, 3, 4, 5] [5, 4, 3, 1, 1] [5, 4, 3, 1, 1] [5, 1, 4, 1, 3]\n"
+        "[5, 1, 4, 1, 3]\n"
+        "[3, 1, 4, 1, 5] [[3, 1, 4, 1, 5], [9, 2, 6]]\n"
+        "5 -1 6 60\n"
+        "4 7\n"
+        "part1: 15\n"
+        "part2: None\n"
+    ),
+    "strings": (
+        "['to', 'be', 'or'] ['a', ',', 'b', ',', 'c', 'z'] ['a', 'b', 'cz'] 1-2-3 a;b;cz pad\n"
+        "[True, True, True] 1 -12 [-12, 7] [4, 0, 9, 6] 7 42\n"
+        "part1: -5\n"
+        "part2: None\n"
+    ),
+    "output": (
+        "rows: 2\n"
+        "['ab', 'cd']\n"
+        "part1: 2\n"
+        "ab\n"
+        "cd\n"
+        "part2: None\n"
+    ),
 }
 
 

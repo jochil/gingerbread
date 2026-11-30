@@ -1,0 +1,14 @@
+The elves unwrapped the gifts as blocks called sections.
+Let rules be sections at 0 read as number lines.
+Let updates be sections at 1 read as lines.
+Let picture be sections at 2 read as a floorplan.
+Let all be sections at 1 read as numbers.
+Let memo be "7 8\n9" read as number lines.
+
+Part one:
+    Santa receives a star for the sum of the first of rules.
+
+Part two:
+    The elves whisper updates, picture.
+    The elves whisper sections at 2 read as text.
+    Santa receives a star for the sum of all plus the sum of the last of memo.

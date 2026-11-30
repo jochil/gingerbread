@@ -1,0 +1,20 @@
+The elves unwrapped the gifts as lines called rows.
+
+Part one:
+    Let head be the first of rows.
+    Let pieces be the words of "to be or".
+    Let letters be the characters of head.
+    Let fields be head split by ",".
+    Let glued be [1, 2, 3] joined by "-".
+    Let changed be head with "," replaced by ";".
+    Let tidy be "  pad  " trimmed.
+    The elves whisper pieces, letters, fields, glued, changed, tidy.
+    Let flags be [head starts with "a", head ends with "z", head contains ","].
+    Let spot be the position of "," in head.
+    Let num be the number in rows at 1.
+    Let nums be the numbers in rows at 1.
+    Let ds be the digits of 4096.
+    Let d be the digit of "7".
+    Let label be the text of 42.
+    The elves whisper flags, spot, num, nums, ds, d, label.
+    Santa receives a star for num plus d.

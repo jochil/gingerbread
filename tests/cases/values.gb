@@ -1,0 +1,29 @@
+The elves unwrapped the gifts as number lines called rows.
+
+Part one:
+    Let xs be the first of rows.
+    Let p be (1, 2).
+    Let q be (4, -2).
+    The elves whisper the sum of xs, the product of xs, the least of xs, the greatest of xs.
+    Let low be the least of xs by it modulo 4.
+    Let high be the greatest of rows by the sum of it.
+    Let squares be the sum of x times x for each x in xs where x is more than 2.
+    Let bumped be the list of x plus 1 for each x in xs.
+    Let parities be the set of x modulo 2 for each x in xs.
+    Let prod be the product of x for each x in xs.
+    Let smallest be the least of x for each x in xs.
+    Let largest be the greatest of x for each x in xs.
+    The elves whisper low, high, squares, bumped, parities, prod, smallest, largest.
+    The elves whisper xs at 1, items 1 to 2 of xs, the first 2 of xs, the last of xs, the last 2 of xs, the rest of xs.
+    Let ones be how many 1 in xs.
+    Let big be the count of x in xs where x is at least 3.
+    Let has be any x in xs where x is 5.
+    Let positive be every x in xs where x is more than 0.
+    The elves whisper the size of xs, ones, big, has, positive.
+    The elves whisper xs paired with the last of rows, xs without item 0, the windows of 2 in xs.
+    The elves whisper xs sorted, xs sorted by negative it, xs sorted descending, xs reversed.
+    The elves whisper xs sorted by it modulo 3 descending.
+    The elves whisper a copy of xs, a deep copy of rows.
+    The elves whisper the absolute of -5, the sign of -5, the gcd of 12 and 18, the lcm of xs.
+    The elves whisper the square root of 17, the distance from p to q.
+    Santa receives a star for the sum of xs plus 1.
