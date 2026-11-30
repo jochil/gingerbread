@@ -201,6 +201,7 @@ class _Frame:
     state_loops: list[str] = field(default_factory=list)  # names of the fixpoint/cycle-skip loops we are in
     no_default: set[str] = field(default_factory=set)  # ledgers here that may have no default (`dict`)
     paths: set[str] = field(default_factory=set)  # search results here that remember their path
+    sure: set[str] = field(default_factory=set)  # names bound on every path so far (not loop variables)
 
 
 def _error(line: int, message: str) -> GingerbreadError:
@@ -258,6 +259,7 @@ class _Checker:
         self.kinds: dict[tuple[str, str], ast.Kind] = {}
         self.python_names: dict[tuple[str, str], str] = {}
         self.shared_names: list[str] = []
+        self.maybe_shared: set[str] = set()  # shared-setup names bound only inside a loop or an `If`
         self.recipes = {recipe.name: recipe for recipe in program.recipes}
         self.calls: dict[str, list[str]] = {}  # function scope -> recipes it calls directly, first call first
         self.frames: list[_Frame] = []
@@ -279,6 +281,7 @@ class _Checker:
         shared = self._open(ast.SHARED_SCOPE, "shared")
         self._block(self.program.shared)
         self._close()
+        self._settle_shared_names(shared)
         for unit in sorted([*self.program.recipes, *self.program.parts], key=lambda node: node.line):
             self.frames = [shared]
             if isinstance(unit, ast.Recipe):
@@ -333,6 +336,17 @@ class _Checker:
                 f"{name} is a {_kind_label(used)} here, but line {other} makes it {what}; "
                 f"a name keeps one kind in a part or recipe, so give the new {name} its own name",
             )
+
+    def _settle_shared_names(self, shared: _Frame) -> None:
+        """`parse()` returns only the names that are surely bound when it ends.
+
+        Surely bound: bound at the top level of the setup, or on every path (each branch of an `If`
+        that has an `Otherwise:`). A name first bound inside a loop body or an `If` without
+        `Otherwise:` may be unbound, so returning it could raise UnboundLocalError; it stays out of
+        the shared names, and a part or recipe that reads it gets an error (see `_ref`).
+        """
+        self.maybe_shared = {name for name in self.shared_names if name not in shared.sure}
+        self.shared_names = [name for name in self.shared_names if name in shared.sure]
 
     def _check_layout(self) -> None:
         """Shared setup comes before the parts; one unwrap; each part and recipe name appears once."""
@@ -502,8 +516,10 @@ class _Checker:
         frame.paths.discard(name)
         frame.no_default.discard(name)
         self.kind_history.setdefault(key, []).append((line or self._line, kind))
-        if frame.role == "shared" and export and name not in self.shared_names:
-            self.shared_names.append(name)
+        if export:
+            frame.sure.add(name)
+            if frame.role == "shared" and name not in self.shared_names:
+                self.shared_names.append(name)
         frame.env[name] = kind
 
     def _assign(self, name: str, kind: ast.Kind, line: int, *, must_exist: bool = False, export: bool = True) -> None:
@@ -528,6 +544,14 @@ class _Checker:
         index, kind = found
         scope = self._function_scope()
         if index == 0 and scope != ast.SHARED_SCOPE:
+            if name in self.maybe_shared:  # bound only inside a loop or `If`: parse() cannot return it
+                first = self.bind_lines[(ast.SHARED_SCOPE, name)]
+                raise _error(
+                    line,
+                    f"{name} is only made inside a loop or an If of the shared setup (line {first}), "
+                    f"so it may not exist when the parts start; bind it before the loop or If, "
+                    f"e.g. 'Let {name} be nothing.'",
+                )
             if name not in self.shared_names:  # a loop variable of the shared setup: parse() keeps it
                 raise _error(
                     line,
@@ -789,11 +813,14 @@ class _Checker:
         """
         before = dict(self.frame.env)
         before_no_default = set(self.frame.no_default)
+        before_sure = set(self.frame.sure)
         no_default = set(before_no_default) if stmt.otherwise is None else set()
         outcomes = []
+        sure_outcomes = []
         for branch in stmt.branches:
             self.frame.env = dict(before)
             self.frame.no_default = set(before_no_default)
+            self.frame.sure = set(before_sure)
             self._expr(branch.cond)
             captures = _captures(branch.cond)
             for name in captures:
@@ -803,14 +830,18 @@ class _Checker:
                 if name not in before:
                     self.frame.env.pop(name, None)
             outcomes.append(self.frame.env)
+            sure_outcomes.append(self.frame.sure)
             no_default |= self.frame.no_default
         self.frame.env = dict(before)
         self.frame.no_default = set(before_no_default)
+        self.frame.sure = set(before_sure)
         if stmt.otherwise is not None:
             self._block(stmt.otherwise.body)
             no_default |= self.frame.no_default
         outcomes.append(self.frame.env)  # without `Otherwise:` this is `before`: no branch may run
+        sure_outcomes.append(self.frame.sure)
         self.frame.env = _merge(outcomes)
+        self.frame.sure = set.intersection(*sure_outcomes)  # surely bound only if bound on every path
         self.frame.no_default = no_default  # a ledger has no default if some path left it without one
 
     # loops: their expressions are evaluated first, then the loop variables are bound in this scope
@@ -821,11 +852,13 @@ class _Checker:
             self._assign(name, UNKNOWN, stmt.line, export=False)
         before = dict(self.frame.env)
         before_no_default = set(self.frame.no_default)
+        before_sure = set(self.frame.sure)
         self.frame.loop_depth += 1
         self._block(stmt.body)
         self.frame.loop_depth -= 1
         self.frame.env = _merge([before, self.frame.env])  # the body may run zero times
         self.frame.no_default |= before_no_default
+        self.frame.sure = before_sure  # so nothing it binds is surely bound
 
     def _stmt_ForEach(self, stmt: ast.ForEach) -> None:
         if len(stmt.names) == 2 and stmt.index_name is None and isinstance(stmt.iterable, ast.Name):
