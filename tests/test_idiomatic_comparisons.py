@@ -1,8 +1,8 @@
 """Comparisons read the way a Python user writes them.
 
-* 11: a comparison with `nothing` uses identity (PEP 8): `x is nothing` -> `x is None`,
+* a comparison with `nothing` uses identity (PEP 8): `x is nothing` -> `x is None`,
   `x is not nothing` -> `x is not None`.
-* 13: `not` applied directly to a single `==` / `!=` comparison flips the operator: `not a is b` ->
+* `not` applied directly to a single `==` / `!=` comparison flips the operator: `not a is b` ->
   `a != b`, `not A and B are related in f` -> `f.find(a) != f.find(b)`. Any other `not` (around `and`,
   `or`, `<`, `in`, …) stays `not …` with the usual parentheses.
 """
@@ -36,7 +36,7 @@ def run(python: str, tmp_path, input_text: str = "") -> str:
     return result.stdout
 
 
-# --- `is nothing` -> `is None` ------------------------------------------------------------
+# --- `is nothing` -> `is None` -------------------------------------------------------------------
 
 
 def test_is_nothing_emits_is_none():

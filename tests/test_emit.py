@@ -50,7 +50,7 @@ def run(source: str, tmp_path, stdin_lines: str = "a\nb\n") -> str:
     return result.stdout
 
 
-# --- hash header ---------------------------------------------------------------------------------
+# --- hash header ---------------------------------------------------------------------------------------
 
 EXAMPLE1_HASH = "cadb654a49a2540e"
 
@@ -88,7 +88,7 @@ def test_file_formatting_rules():
         assert "\n\n\n\n" not in text
 
 
-# --- file shape ----------------------------------------------------------------------------------
+# --- file shape ----------------------------------------------------------------------------------------
 
 
 def test_program_without_parts_returns_none_and_runs(tmp_path):
@@ -164,7 +164,7 @@ def test_constants_only_then_parse():
     assert body.startswith("import itertools\nimport os\nimport sys\n\nTIE = itertools.count()\n\n\ndef parse(lines):")
 
 
-# --- imports and helper registry -----------------------------------------------------------------
+# --- imports and helper registry -----------------------------------------------------------------------
 
 
 def test_import_ordering():
@@ -251,7 +251,7 @@ def test_split_blocks_and_ints_helpers(tmp_path):
     assert namespace["ints"]("x=-12, y=7 3-4") == [-12, 7, 3, -4]
 
 
-# --- comments ------------------------------------------------------------------------------------
+# --- comments ------------------------------------------------------------------------------------------
 
 
 def test_comments_and_notes():
@@ -286,7 +286,7 @@ def test_string_literals_use_double_quotes():
     assert expression(checked, "part1", s("it's")) == '"it\'s"'
 
 
-# --- precedence ----------------------------------------------------------------------------------
+# --- precedence ----------------------------------------------------------------------------------------
 
 a, b, c = n("a"), n("b"), n("c")
 
@@ -361,7 +361,7 @@ def test_precedence_evaluates_like_the_tree():
             assert eval(expression(checked, "part1", node), {}, env) == tree_values[python]
 
 
-# --- kind errors ---------------------------------------------------------------------------------
+# --- kind errors ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

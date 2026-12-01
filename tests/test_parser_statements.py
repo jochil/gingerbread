@@ -49,7 +49,7 @@ def b(op, left, right):
 
 STOP = (A.Stop(**Z),)
 
-# --- every M1 statement row plus the cheap later forms ----------------------------------
+# --- every M1 statement row plus the cheap later forms --------------------------------------------
 
 STATEMENTS = [
     # variables

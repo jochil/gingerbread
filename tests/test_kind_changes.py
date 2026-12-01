@@ -1,4 +1,4 @@
-"""Kind changes partway through a scope, and `Add ... to ... in` on a ledger without a default.
+"""Kind changes partway through a scope, and `Add … to … in` on a ledger without a default.
 
 The emitter reads one kind per (scope, name), the kind at the end of the scope. A kind-dependent verb
 (`Put`, `Take`, `Remove`, `Count`, `Add … to … in`, two-name `For each`, the fixpoint snapshot) on a name

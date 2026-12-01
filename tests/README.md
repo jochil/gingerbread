@@ -40,16 +40,13 @@ change its AST too; a new case doesn't need one.
 A port is a Gingerbread version of a day that already has a Python solution, with the answers on
 the puzzle's example.
 
-1. Copy the day's example: `cp 2025/day05/input_example1 tests/ports/2025-05.input`.
+1. Save the day's official example input as `tests/ports/2025-05.input`.
 2. Write `tests/ports/2025-05.gb`. Use only features that exist (see `docs/MANUAL.md`). If the port
    needs a missing feature, don't bend the language: write the gap down as a follow-up.
-3. Get the expected answers by running the existing solution by hand on `input_example1`. The old
-   `dayNN.py` files hard-code their input path, so run a copy, or temporarily change the path, and
-   don't commit that change.
+3. Get the expected answers by running the existing Python solution on that example.
 4. Add a line to `tests/ports/answers.toml`: `"2025-05" = [part1, part2]`.
 5. Run `uv run pytest tests/test_ports.py`. It transpiles the port, runs it on the input, compares
-   the printed `part1:` / `part2:` lines with `answers.toml`, checks that the input is the repo's
-   `input_example1`, and compiles the result on Python 3.11.
+   the printed `part1:` / `part2:` lines with `answers.toml`, and compiles the result on Python 3.11.
 
 ## Examples in the manual
 
