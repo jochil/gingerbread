@@ -1,5 +1,5 @@
-"""Forms approved by the user (spec: Value forms -> Conversion, Floorplan table, Decisions -> "New forms
-approved by the user"): `the whole numbers in s`, `the number of s`, `P is not inside G`.
+"""Forms added after M3 (spec: Value forms -> Conversion, Floorplan table, Decisions -> "New forms"):
+`the whole numbers in s`, `the number of s`, `P is not inside G`.
 
 tests/cases/m4_new_forms.gb uses all three; test_golden.py also checks it (exact text, same output,
 compiles on Python 3.11).

@@ -1,6 +1,8 @@
 # Gingerbread — Language Spec, Usage Manual & Implementation Plan
 
-Version of 2026-11-30 (after two independent reviews). Source of truth for all Gingerbread issues in this project. Repo: `jochil/gingerbread` (Python 3.11+, uv; an installed `gb` tool that works in any workspace made by `gb init`, with days in `YEAR/dayNN/`). Built first inside `jochil/AoC`, moved out on 2026-12-01 (see Decisions).
+> These are the original design notes, written before and while Gingerbread was built (2026-11-30 to 2026-12-01). They are kept up to date as the reference for how the transpiler behaves. To learn the language, read the [tutorial](TUTORIAL.md) and the [manual](MANUAL.md) instead.
+
+Version of 2026-11-30 (after two independent reviews). Repo: `jochil/gingerbread` (Python 3.11+, uv; an installed `gb` tool that works in any workspace made by `gb init`, with days in `YEAR/dayNN/`). Built first inside `jochil/AoC`, moved out on 2026-12-01 (see Decisions).
 
 ## Overview
 
@@ -20,7 +22,7 @@ Gingerbread is an imperative language for Advent of Code. You write programs as 
 * Static type checking beyond what codegen needs.
 * Round-tripping Python back into Gingerbread.
 
-**Who this doc is for:** coding agents implementing the transpiler. The *Usage manual*, *Built-in data structures* and *Built-in algorithms* sections are also the user-facing language manual. Where a rule is marked **MUST**, tests should enforce it.
+**Who this doc is for:** people working on the transpiler. The *Usage manual*, *Built-in data structures* and *Built-in algorithms* sections are also the user-facing language manual. Where a rule is marked **MUST**, tests should enforce it.
 
 ## Design principles
 
@@ -491,7 +493,7 @@ Only the checker and emitter know about collection kinds. The lexer and parser s
 * Imports: all `import x` lines sorted alphabetically, then all `from x import y` lines sorted, no blank line between the two groups. `os` and `sys` are always imported (main block).
 * Two blank lines between top-level definitions and before the main block. One blank line between nested `def`s and after the last nested `def`. No other blank lines inside functions.
 * Strings use double quotes. Generated expressions are fully parenthesized only where Python precedence requires it.
-* Golden tests compare text exactly (ignoring line 1). If two agents disagree on a formatting detail not covered here, add the rule here first.
+* Golden tests compare text exactly (ignoring line 1). If a formatting detail is not covered here, add the rule here first.
 
 ## Repo integration & CLI
 
@@ -599,16 +601,16 @@ Build in five milestones; each is usable on its own and ends with its acceptance
    * Accept: cycle skip over 1e9 iterations finishes in < 1 s and matches brute force on a small N; union-find and topo-sort tests.
 5. **M5 — Polish (ongoing).** Better suggestions, a VS Code TextMate grammar for `.gb`, performance review of generated code.
 
-### Work split for parallel agents
+### Work split
 
-| Agent | Owns | Depends on |
+| Part | Owns | Depends on |
 | -- | -- | -- |
 | A — Front end | `lexer.py`, `parser.py`, grammar tests | `ast.py` |
 | B — Back end | `checker.py` (kinds, scopes), `emit.py`, `helpers.py`, golden `.expected.py` files | `ast.py` |
 | C — Tooling | `cli.py`, `errors.py`, hash rule, traceback mapping, `pyproject.toml`, `main.py`, `template.gb` | A and B interfaces |
 | D — Ports & QA | `tests/ports/` (.gb ports + `answers.toml`), answer harness, 3.11 compile test | M1 build |
 
-Step zero: one small PR with `ast.py` (all dataclass names and fields for M1–M3) and the `checker` → `emitter` interface (what the checked AST carries: kinds per name, recipe call graph). After that A and B work in parallel.
+Step zero: one small PR with `ast.py` (all dataclass names and fields for M1–M3) and the `checker` → `emitter` interface (what the checked AST carries: kinds per name, recipe call graph). After that A and B can be built in parallel.
 
 ### Test strategy
 
@@ -916,7 +918,7 @@ Things to notice: the helpers sit above the main block; every search variable is
 | Scanning captures | In `every match of` / `For each match of`, a `{name}` group cannot contain the punctuation or whitespace that appears in the pattern's literal text. For `mul({a},{b})` the group is `([^(),]*?)`. With plain `(.*?)`, the official 2024 day 3 example gives a capture of `64](mul(11,8` and skips `mul(11,8)`, so the answer is wrong. Whole-string forms (`matches`, `Read … as`) keep `(.*?)`, because the anchors prevent this. |
 | Pattern emission details | The match variable is `match` (a reserved Gingerbread word, so no user name collides with it). Extra patterns in one `and` chain use `match_2`, `match_3`, … A placeholder that ends a scanning pattern is greedy (`[^…]*`), because a lazy group at the end would always capture nothing. `every match of` with two or more names gives tuples, with one name plain values, and with none the matched texts. Captures bind inside the branch only: the rest of the same condition cannot use them. |
 | Floorplan transforms | `grid flipped` → `[row[:] for row in grid[::-1]]` (rows copied, because the spec says new grids, and `grid[::-1]` would share rows). Flipped, turned-right and columns of a floorplan are floorplans again. A floorplan only turns right; `turned left/around` on a floorplan is an error that says to turn right 3 or 2 times. `the place where` with no match is `nothing`. |
-| New forms approved by the user (2026-11-30) | `the whole numbers in s` (unsigned ints, because `the numbers in "11-22"` gives `[11, -22]`), `the number of s` (`int(s)`), and `P is not inside G` (the negation of `is inside`, like `is not in`). These are language-surface additions, asked and approved. |
+| New forms (2026-11-30) | `the whole numbers in s` (unsigned ints, because `the numbers in "11-22"` gives `[11, -22]`), `the number of s` (`int(s)`), and `P is not inside G` (the negation of `is inside`, like `is not in`). These were added to the language surface after the first milestones. |
 | Map of roads as a Search SPACE | With no next-states block, the state is `place` and the next states are `r[place]`. `the cheapest way` adds road lengths inline (`NAME_cost + r[NAME_state][NAME_next]`), `the shortest way` counts roads, and `Every step costs` overrides both. `Add a road` without `both ways` emits `r.setdefault(b, {})`, so every place is a key and `the places of r` is `list(r)`. |
 | M4 helper and snapshot details | `the smallest N … where` is the helper `smallest_where(lo, hi, lambda n: …)`, because an expression cannot hold a loop. Polygon uses the helpers `polygon_area` and `inner_points`, exact through twice-area arithmetic. A fixpoint snapshot of a map of roads uses `copy.deepcopy`, because `.copy()` would share inner dicts. A fixpoint on a Family is an error, because it has no `==`. `holds` on a family makes singleton groups. |
 | Kind changes inside a scope | Kinds are recorded per binding. A kind-dependent verb (Put, Take, Remove, Count, Add to, two-name For each, fixpoint snapshot) on a name whose kind differs from the one the emitter reads is an error naming both lines. `Add … to … in` on a ledger without `with default` is an error. |
