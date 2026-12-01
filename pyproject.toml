@@ -3,8 +3,17 @@ name = "gingerbread"
 version = "0.1.0"
 description = "A prose-like Advent of Code language that transpiles to readable Python"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Compilers",
+]
+
+[project.urls]
+Repository = "https://github.com/jochil/gingerbread"
 
 [project.optional-dependencies]
 aocd = ["advent-of-code-data>=2.1.0"]
