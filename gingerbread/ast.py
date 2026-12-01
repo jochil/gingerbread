@@ -163,7 +163,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, TypeVar
 
 from gingerbread.errors import GingerbreadError
 
@@ -212,7 +212,7 @@ class GoalKind(StrEnum):
     EVERY_WAY = "every way"
 
 
-type BinaryOp = Literal[
+BinaryOp = Literal[
     "add", "sub", "mul", "floordiv", "truediv", "mod", "pow",
     "eq", "ne", "lt", "gt", "le", "ge", "in", "not_in", "within",
     "and", "or",
@@ -242,10 +242,10 @@ BINARY_OPS = frozenset({
     "difference", # a without b       (-)    (`without item` is WithoutItem)
 })  # fmt: skip
 
-type UnaryOpName = Literal["neg", "not", "empty", "not_empty"]
+UnaryOpName = Literal["neg", "not", "empty", "not_empty"]
 UNARY_OPS = frozenset({"neg", "not", "empty", "not_empty"})  # negative X / -X, not X, X is empty, X is not empty
 
-type StringOpName = Literal[
+StringOpName = Literal[
     "words", "characters", "split", "join", "replace", "trim", "starts_with", "ends_with", "position", "contains"
 ]
 #: op -> operand roles, in the order of StringOp.operands (always the surface order of the sentence)
@@ -262,7 +262,7 @@ STRING_OPS: dict[str, tuple[str, ...]] = {
     "contains": ("s", "item"),          # s contains "x"              "x" in s
 }  # fmt: skip
 
-type ConversionOp = Literal["number_in", "numbers_in", "whole_numbers_in", "number_of", "digits", "digit", "text"]
+ConversionOp = Literal["number_in", "numbers_in", "whole_numbers_in", "number_of", "digits", "digit", "text"]
 CONVERSION_OPS = frozenset({
     "number_in",   # the number in s    first int in s
     "numbers_in",  # the numbers in s   all ints in s
@@ -273,12 +273,12 @@ CONVERSION_OPS = frozenset({
     "text",        # the text of x      str(x)
 })  # fmt: skip
 
-type AggregateFunc = Literal["sum", "product", "least", "greatest"]
+AggregateFunc = Literal["sum", "product", "least", "greatest"]
 AGGREGATE_FUNCS = frozenset({"sum", "product", "least", "greatest"})
-type GeneratorAgg = Literal["sum", "product", "least", "greatest", "list", "set"]
+GeneratorAgg = Literal["sum", "product", "least", "greatest", "list", "set"]
 GENERATOR_AGGS = frozenset({"sum", "product", "least", "greatest", "list", "set"})
 
-type MathFuncName = Literal["absolute", "sign", "sqrt", "gcd", "lcm", "distance"]
+MathFuncName = Literal["absolute", "sign", "sqrt", "gcd", "lcm", "distance"]
 #: func -> allowed numbers of args
 MATH_FUNCS: dict[str, tuple[int, ...]] = {
     "absolute": (1,),   # the absolute of x
@@ -289,19 +289,19 @@ MATH_FUNCS: dict[str, tuple[int, ...]] = {
     "distance": (2,),   # the distance from P to Q   (Manhattan)
 }  # fmt: skip
 
-type UpdateOp = Literal["increase", "decrease", "multiply"]
+UpdateOp = Literal["increase", "decrease", "multiply"]
 UPDATE_OPS = frozenset({"increase", "decrease", "multiply"})
-type PutEnd = Literal["back", "front"]
+PutEnd = Literal["back", "front"]
 PUT_ENDS = frozenset({"back", "front"})
-type TakeEnd = Literal["natural", "front", "back"]
+TakeEnd = Literal["natural", "front", "back"]
 TAKE_ENDS = frozenset({"natural", "front", "back"})  # natural: no "the front/back of" in the sentence
-type TurnWay = Literal["left", "right", "around"]
+TurnWay = Literal["left", "right", "around"]
 TURN_WAYS = frozenset({"left", "right", "around"})
-type Quantifier = Literal["any", "every"]
+Quantifier = Literal["any", "every"]
 QUANTIFIERS = frozenset({"any", "every"})
-type CornerName = Literal["top-left", "top-right", "bottom-left", "bottom-right"]
+CornerName = Literal["top-left", "top-right", "bottom-left", "bottom-right"]
 CORNERS = frozenset({"top-left", "top-right", "bottom-left", "bottom-right"})
-type DirectionName = Literal[
+DirectionName = Literal[
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"
 ]
 DIRECTIONS = frozenset({"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"})
@@ -1492,7 +1492,11 @@ def walk(node: Node) -> Iterator[Node]:
         yield from walk(child)
 
 
-def without_positions[N: Node](node: N) -> N:
+N = TypeVar("N", bound="Node")
+V = TypeVar("V")
+
+
+def without_positions(node: N) -> N:
     """Copy of `node` with every line set to 0 and every sentence to "" (for grammar tests that
     compare ASTs of sentences that differ only in articles, narrators or `Then`)."""
 
@@ -1567,7 +1571,7 @@ class CheckedProgram:
     warnings: list[GingerbreadError] = field(default_factory=list)
     helpers_used: set[str] | None = None
 
-    def _lookup[V](self, table: dict[tuple[str, str], V], scope: str, name: str) -> V:
+    def _lookup(self, table: dict[tuple[str, str], V], scope: str, name: str) -> V:
         current: str | None = scope
         while current is not None:
             if (current, name) in table:

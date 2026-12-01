@@ -112,7 +112,7 @@ def test_literal_types_match_op_constants():
         (A.DirectionName, A.DIRECTIONS),
     ]
     for alias, constant in pairs:
-        assert set(typing.get_args(alias.__value__)) == set(constant), alias
+        assert set(typing.get_args(alias)) == set(constant), alias
 
 
 @pytest.mark.parametrize("program, source", EXAMPLES, ids=["example1", "example2"])
