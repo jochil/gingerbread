@@ -1,6 +1,7 @@
-"""Command line interface: `gb build|run|check|show|watch|new`.
+"""Command line interface: `gb init|new|build|run|check|show|watch`.
 
-Every command works on one day folder, `<repo root>/<YEAR>/day<DD>`, which holds
+`gb init` marks a workspace folder with gingerbread.toml. Every other command works on one day
+folder, `<workspace>/<YEAR>/day<DD>`, which holds
 `dayDD.gb` (written by hand), `dayDD.py` (generated) and the `input*` files.
 """
 
@@ -102,15 +103,24 @@ class Day:
         return self.folder / f"day{self.day:02d}.py"
 
     def show(self, path: Path) -> str:
-        """`path` relative to the repo root, for messages."""
+        """`path` relative to the workspace, for messages."""
         return path.relative_to(self.root).as_posix()
 
 
+MARKER = "gingerbread.toml"
+MARKER_TEXT = (
+    "# Gingerbread workspace. Day folders live next to this file as YEAR/dayNN/.\n"
+    "# gb finds this folder by walking up from where you run it.\n"
+)
+INSTALL_AOCD = 'uv tool install --force "gingerbread[aocd] @ git+https://github.com/jochil/gingerbread"'
+
+
 def find_root(start: Path) -> Path:
+    """The nearest folder at or above `start` that holds gingerbread.toml (made by `gb init`)."""
     for folder in (start, *start.parents):
-        if (folder / "pyproject.toml").is_file() and (folder / "gingerbread").is_dir():
+        if (folder / MARKER).is_file():
             return folder
-    raise CliError("not inside the AoC repo (no pyproject.toml next to gingerbread/ found)")
+    raise CliError(f"not inside a Gingerbread workspace (no {MARKER} found). Run gb init in your Advent of Code folder first")
 
 
 def locate_day(year: int | None, day: int | None, cwd: Path | None = None) -> Day:
@@ -119,7 +129,7 @@ def locate_day(year: int | None, day: int | None, cwd: Path | None = None) -> Da
     if year is None:
         match = re.fullmatch(r"day(\d+)", cwd.name)
         if not match or not re.fullmatch(r"\d{4}", cwd.parent.name) or cwd.parent.parent != root:
-            raise CliError("give YEAR DAY, or run gb from inside a day folder like 2026/day01")
+            raise CliError("give YEAR DAY, or run gb from inside a day folder like 2025/day01")
         year, day = int(cwd.parent.name), int(match[1])
     elif day is None:
         raise CliError("give both YEAR and DAY")
@@ -327,6 +337,35 @@ def _watch_once(day: Day, args) -> int:
     return 1
 
 
+# --- gb init ----------------------------------------------------------------------
+
+
+def default_template() -> str:
+    """The template.gb that ships with Gingerbread."""
+    return (Path(__file__).parent / "template.gb").read_text(encoding="utf-8")
+
+
+def init_workspace(folder: Path | None = None) -> int:
+    """Make FOLDER (default: the current folder) a workspace: gingerbread.toml and template.gb.
+
+    Never overwrites a file: each one that exists is skipped with a note. Returns the exit code.
+    """
+    folder = (folder or Path.cwd()).resolve()
+    if not folder.is_dir():
+        print(f"gb: {folder} is not a folder", file=sys.stderr)
+        return 1
+    for name, text in ((MARKER, MARKER_TEXT), ("template.gb", default_template())):
+        path = folder / name
+        if path.exists():
+            print(f"Skipped {name}: it already exists")
+            continue
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print(f"Created {name}")
+    print("Next: gb new YEAR DAY (for example gb new 2025 1). Edit template.gb to change how new days start.")
+    return 0
+
+
 # --- gb new -----------------------------------------------------------------------
 
 
@@ -373,6 +412,9 @@ def _download(day: Day, get_puzzle) -> bool:
             else:
                 example_file.write_text(example.input_data)
                 print(f"Saved example {i + 1} data to: {day.show(example_file)}")
+    except ImportError:
+        print(f"gb: downloading puzzles needs aocd; install Gingerbread with it: {INSTALL_AOCD}", file=sys.stderr)
+        return False
     except Exception as err:  # aocd raises many kinds (no token, not unlocked, network)
         print(f"gb: could not download the puzzle with aocd: {type(err).__name__}: {err}", file=sys.stderr)
         return False
@@ -384,10 +426,7 @@ def _write_template(day: Day) -> bool:
         _skip(day, day.gb)
         return True
     template = day.root / "template.gb"
-    if not template.is_file():
-        print(f"gb: {day.show(template)} not found", file=sys.stderr)
-        return False
-    text = template.read_text(encoding="utf-8")
+    text = template.read_text(encoding="utf-8") if template.is_file() else default_template()
     text = re.sub(r"\bDAY\b", str(day.day), text)
     text = re.sub(r"\bYEAR\b", str(day.year), text)
     with open(day.gb, "w", encoding="utf-8", newline="\n") as f:
@@ -443,6 +482,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands["watch"].set_defaults(trace=False)
     for name in ("run", "watch"):
         commands[name].add_argument("--pypy", action="store_true", help=f"run dayNN.py on PyPy 3.11 via uv ({PYPY})")
+    init = sub.add_parser("init", help="make a folder (default: this one) a Gingerbread workspace")
+    init.add_argument("folder", nargs="?", type=Path)
     new = sub.add_parser("new", help="create YEAR/dayNN from template.gb with input and examples via aocd, then build")
     new.add_argument("year", type=int)
     new.add_argument("day", type=int)
@@ -451,6 +492,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "init":
+        return init_workspace(args.folder)
     if args.command == "new":
         try:
             return new_day(args.year, args.day)

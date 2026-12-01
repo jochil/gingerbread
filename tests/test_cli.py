@@ -100,8 +100,7 @@ DAY07_PY = (
 @pytest.fixture
 def repo(tmp_path, repo_root, monkeypatch):
     """A temp repo layout with 2025/day07 (day07.gb + input_example1) and cwd at its root."""
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = \"aoc\"\n")
-    (tmp_path / "gingerbread").mkdir()
+    (tmp_path / "gingerbread.toml").write_text("")
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text("This is the tale of day 7, 2025.\n", encoding="utf-8")
@@ -177,7 +176,7 @@ def test_year_day_needed_outside_day_folder(repo, capsys):
 def test_not_in_repo(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["build", "2025", "7"]) == 1
-    assert "not inside the AoC repo" in capsys.readouterr().err
+    assert "not inside a Gingerbread workspace" in capsys.readouterr().err
 
 
 # --- gb run -------------------------------------------------------------------------
@@ -333,7 +332,7 @@ def test_missing_file_is_not_hand_edited(tmp_path):
 
 
 def test_template_gb(repo_root):
-    assert (repo_root / "template.gb").read_text(encoding="utf-8") == (
+    assert (repo_root / "gingerbread" / "template.gb").read_text(encoding="utf-8") == (
         "This is the tale of day DAY, YEAR.\n"
         "The elves unwrapped the gifts as lines called rows.\n"
         "\n"
@@ -348,8 +347,7 @@ def test_template_gb(repo_root):
 def test_build_refuses_to_overwrite_handwritten_python(tmp_path, monkeypatch, capsys):
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
-    (tmp_path / "pyproject.toml").write_text("")
-    (tmp_path / "gingerbread").mkdir()
+    (tmp_path / "gingerbread.toml").write_text("")
     (day / "day07.gb").write_text("anything\n")
     (day / "day07.py").write_text("print('my own solution')\n")
     monkeypatch.setattr(cli, "transpile", lambda *a, **k: "# generated\n")

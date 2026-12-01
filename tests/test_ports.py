@@ -52,8 +52,7 @@ def test_ports_compile_on_python_311(tmp_path):
 
 def test_gb_run_2025_7_example_1_in_a_repo_layout(tmp_path, monkeypatch, capfd):
     """M1 done: from the repo root, `uv run gb run 2025 7 --example 1` prints part1: 21 / part2: 40."""
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "aoc"\n')
-    (tmp_path / "gingerbread").mkdir()
+    (tmp_path / "gingerbread.toml").write_text("")
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text((PORTS / "2025-07.gb").read_text(encoding="utf-8"), encoding="utf-8")
@@ -72,8 +71,7 @@ def test_gb_run_2025_7_example_1_in_a_repo_layout(tmp_path, monkeypatch, capfd):
 
 def test_gb_run_inside_the_day_folder(tmp_path, monkeypatch, capfd):
     """Same, but `gb run --example 1` from inside 2025/day07 (YEAR DAY left out)."""
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "aoc"\n')
-    (tmp_path / "gingerbread").mkdir()
+    (tmp_path / "gingerbread.toml").write_text("")
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text((PORTS / "2025-07.gb").read_text(encoding="utf-8"), encoding="utf-8")

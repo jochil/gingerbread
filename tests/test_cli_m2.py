@@ -42,10 +42,9 @@ def generated(name: str) -> str:
 
 @pytest.fixture
 def fresh_repo(tmp_path, repo_root, monkeypatch):
-    """An empty temp repo layout (pyproject.toml, gingerbread/, template.gb, template.py), cwd at its root."""
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "aoc"\n')
-    (tmp_path / "gingerbread").mkdir()
-    shutil.copy(repo_root / "template.gb", tmp_path / "template.gb")
+    """An empty temp repo layout (gingerbread.toml, template.gb, template.py), cwd at its root."""
+    (tmp_path / "gingerbread.toml").write_text("")
+    shutil.copy(repo_root / "gingerbread" / "template.gb", tmp_path / "template.gb")
     (tmp_path / "template.py").write_text("def part1(lines):\n    pass\n")  # a hand-written Python template
     monkeypatch.chdir(tmp_path)
     return tmp_path
@@ -262,7 +261,7 @@ def test_new_needs_year_and_day(fresh_repo, capsys):
 def test_new_outside_repo(tmp_path, monkeypatch, fake_aocd, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["new", "2026", "1"]) == 1
-    assert "not inside the AoC repo" in capsys.readouterr().err
+    assert "not inside a Gingerbread workspace" in capsys.readouterr().err
     assert not (tmp_path / "2026").exists()
 
 
@@ -366,3 +365,51 @@ def test_watch_hand_edited_runs_as_is(repo, fake_transpile, capfd):
     assert "mine: 21" in captured.out
     assert "edited by hand; running it as is" in captured.err
     assert fake_transpile == []
+
+
+# --- gb init and the packaged template ------------------------------------------------
+
+
+def test_init_makes_a_workspace(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["init"]) == 0
+    assert (tmp_path / "gingerbread.toml").read_text(encoding="utf-8") == cli.MARKER_TEXT
+    assert (tmp_path / "template.gb").read_text(encoding="utf-8") == cli.default_template()
+    out = capsys.readouterr().out
+    assert "Created gingerbread.toml" in out and "Created template.gb" in out
+    assert cli.find_root(tmp_path) == tmp_path.resolve()
+
+
+def test_init_takes_a_folder_and_never_overwrites(tmp_path, capsys):
+    (tmp_path / "template.gb").write_text("mine\n", encoding="utf-8")
+    assert cli.main(["init", str(tmp_path)]) == 0
+    assert (tmp_path / "template.gb").read_text(encoding="utf-8") == "mine\n"
+    assert (tmp_path / "gingerbread.toml").is_file()
+    assert "Skipped template.gb: it already exists" in capsys.readouterr().out
+
+
+def test_init_rejects_a_missing_folder(tmp_path, capsys):
+    assert cli.main(["init", str(tmp_path / "nope")]) == 1
+    assert "is not a folder" in capsys.readouterr().err
+
+
+def test_commands_find_the_workspace_from_a_day_folder(tmp_path, monkeypatch, fake_aocd, fake_build):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["init"]) == 0
+    assert cli.main(["new", "2026", "1"]) == 0
+    monkeypatch.chdir(day01(tmp_path))
+    day = cli.locate_day(None, None)
+    assert (day.root, day.year, day.day) == (tmp_path.resolve(), 2026, 1)
+
+
+def test_new_without_local_template_uses_the_packaged_one(fresh_repo, fake_aocd, fake_build):
+    (fresh_repo / "template.gb").unlink()
+    assert cli.main(["new", "2026", "1"]) == 0
+    assert (day01(fresh_repo) / "day01.gb").read_text(encoding="utf-8") == TEMPLATE_2026_1
+
+
+def test_new_without_aocd_says_how_to_install_it(fresh_repo, fake_build, monkeypatch, capsys):
+    monkeypatch.setitem(__import__("sys").modules, "aocd", None)  # import aocd now raises ImportError
+    assert cli.main(["new", "2026", "1"]) == 1
+    assert (day01(fresh_repo) / "day01.gb").is_file()
+    assert "gingerbread[aocd]" in capsys.readouterr().err
