@@ -4,7 +4,11 @@
   "description": "Syntax highlighting for Gingerbread (.gb), the prose-like Advent of Code language.",
   "version": "0.1.0",
   "publisher": "gingerbread-local",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jochil/gingerbread"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.75.0"
