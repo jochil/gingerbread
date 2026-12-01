@@ -1,6 +1,6 @@
 # Gingerbread — Language Spec, Usage Manual & Implementation Plan
 
-Version of 2026-11-30 (after two independent reviews). Source of truth for all Gingerbread issues in this project. Repo: `jochil/AoC` (Python 3.13, uv, aocd; days in `YEAR/dayNN/dayNN.py` with `part1(lines)`/`part2(lines)`, see `template.py` and `main.py`).
+Version of 2026-11-30 (after two independent reviews). Source of truth for all Gingerbread issues in this project. Repo: `jochil/gingerbread` (Python 3.11+, uv; an installed `gb` tool that works in any workspace made by `gb init`, with days in `YEAR/dayNN/`). Built first inside `jochil/AoC`, moved out on 2026-12-01 (see Decisions).
 
 ## Overview
 
