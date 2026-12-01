@@ -317,7 +317,7 @@ def test_build_prints_warnings(repo, fake_stages, capsys):
         (DAY07_PY + "# more\n", True),
         (DAY07_PY.replace("day07.gb ·", "day08.gb ·"), True),
         ("import os\n" + DAY07_PY, True),
-        (DAY07_PY.replace("\n", "\r\n"), True),
+        (DAY07_PY.replace("\n", "\r\n"), False),  # a CRLF checkout (Windows, git autocrlf) is not an edit
         ("", True),
     ],
 )

@@ -72,7 +72,7 @@ def is_hand_edited(path: Path) -> bool:
             text = f.read()
     except UnicodeDecodeError:
         return True
-    parts = text.split("\n", 2)
+    parts = text.replace("\r\n", "\n").split("\n", 2)  # a CRLF checkout is not an edit
     if len(parts) < 3:
         return True
     match = HEADER_RE.fullmatch(parts[0])
@@ -107,6 +107,7 @@ class Day:
         return path.relative_to(self.root).as_posix()
 
 
+UV = ["uv"]  # how gb starts uv (for --pypy); tests replace it with a fake
 MARKER = "gingerbread.toml"
 MARKER_TEXT = (
     "# Gingerbread workspace. Day folders live next to this file as YEAR/dayNN/.\n"
@@ -192,7 +193,7 @@ def python_command(day: Day, input_name: str, pypy: bool = False) -> list[str]:
     generated files need only the standard library.
     """
     if pypy:
-        return ["uv", "run", "--no-project", "--python", PYPY, day.py.name, input_name]
+        return [*UV, "run", "--no-project", "--python", PYPY, day.py.name, input_name]
     return [sys.executable, day.py.name, input_name]
 
 
@@ -200,7 +201,7 @@ def check_pypy(day: Day) -> None:
     """Raise CliError unless uv can already provide PyPy 3.11 (nothing is downloaded or installed)."""
     try:
         found = subprocess.run(
-            ["uv", "python", "find", "--no-project", PYPY],
+            [*UV, "python", "find", "--no-project", PYPY],
             cwd=day.folder,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
