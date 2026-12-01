@@ -1,6 +1,6 @@
 """Tests for `gb run --pypy` / `gb watch --pypy` (spec: Repo integration & CLI -> CLI).
 
-PyPy is never downloaded here. A fake `uv` executable on PATH stands in for uv:
+PyPy is never downloaded here. A fake `uv` script (run with the current Python) stands in for uv:
 `uv python find` succeeds or fails on request, and `uv run ... dayNN.py input`
 runs the script with the current CPython (or prints a canned PyPy traceback).
 Every call is logged with its cwd, so the tests see the exact command.
@@ -32,7 +32,6 @@ ZeroDivisionError: integer division or modulo by zero
 """
 
 FAKE_UV = '''\
-#!{python}
 import json, os, subprocess, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_UV_LOG"], "a") as log:
@@ -56,15 +55,14 @@ sys.exit(99)
 
 @pytest.fixture
 def fake_uv(tmp_path, monkeypatch):
-    """Put a fake `uv` first on PATH; returns a function that reads its call log."""
-    bin_dir = tmp_path / "fake-bin"
-    bin_dir.mkdir()
-    uv = bin_dir / "uv"
+    """Make gb start a fake `uv` script; returns a function that reads its call log.
+
+    Replacing `cli.UV` instead of putting an executable on PATH works on Windows too."""
+    uv = tmp_path / "fake_uv.py"
     uv.write_text(FAKE_UV.format(python=sys.executable, not_found=UV_NOT_FOUND), encoding="utf-8")
-    uv.chmod(0o755)
     log = tmp_path / "uv.log"
     log.write_text("")
-    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setattr(cli, "UV", [sys.executable, str(uv)])
     monkeypatch.setenv("FAKE_UV_LOG", str(log))
     monkeypatch.setenv("FAKE_UV_HAS_PYPY", "1")
     monkeypatch.delenv("FAKE_UV_PYPY_TRACEBACK", raising=False)
