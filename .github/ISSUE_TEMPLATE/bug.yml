@@ -1,0 +1,33 @@
+name: Bug report
+description: gb crashes, gives a wrong answer, or writes Python that is wrong or hard to read.
+labels: [bug]
+body:
+  - type: textarea
+    id: program
+    attributes:
+      label: The .gb program
+      description: The smallest program that shows the problem. Please don't paste your real puzzle input.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input
+      description: A small made-up input or the puzzle's official example, if the program reads one.
+      render: text
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected
+      description: Include the error message or the output of `gb run` or `gb show`.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `gb --version`, and your operating system.
+      placeholder: gb 0.1.0 on Linux
+    validations:
+      required: true

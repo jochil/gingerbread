@@ -1,0 +1,25 @@
+name: Language idea
+description: A puzzle that Gingerbread can't express nicely, or a sentence form you'd like.
+labels: [language]
+body:
+  - type: textarea
+    id: puzzle
+    attributes:
+      label: The puzzle or task
+      description: Which puzzle (year and day) or what kind of task? Describe it in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you write it today
+      description: Your Gingerbread or Python workaround, if you have one.
+      render: text
+  - type: textarea
+    id: wish
+    attributes:
+      label: How you'd like to write it
+      description: The sentences you'd like to write, and the Python they should become.
+      render: text
+    validations:
+      required: true

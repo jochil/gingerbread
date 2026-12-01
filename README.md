@@ -65,6 +65,9 @@ uv sync
 uv run pytest
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to make a change, and [CHANGELOG.md](CHANGELOG.md) for
+what's new.
+
 The transpiler lives in `gingerbread/`, its tests in `tests/` (see [tests/README.md](tests/README.md)),
 and the design notes in `docs/SPEC.md`.
 
