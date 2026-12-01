@@ -6,11 +6,22 @@ looks hand-written, uses only the standard library, and keeps every sentence as 
 code it became. So you can always read what happened, and drop down to Python whenever you like.
 
 ```gingerbread
-This is the tale of day 1, 2026.
-The elves unwrapped the gifts as number lines called reports.
+This is the tale of day 1, 2025.
+Note: a safe's dial starts at 50; count how often a rotation leaves it at 0.
+The elves unwrapped the gifts as lines called rotations.
 
 Part one:
-    Santa receives a star for the sum of the first of reports.
+    Let dial be 50.
+    0 is called zeros.
+    For each rotation in rotations:
+        Let clicks be the number in rotation.
+        If rotation starts with "L":
+            dial is now (dial minus clicks) modulo 100.
+        Otherwise:
+            dial is now (dial plus clicks) modulo 100.
+        If dial is 0:
+            Increase zeros.
+    Santa receives a star for zeros.
 ```
 
 New to Gingerbread? The [tutorial](TUTORIAL.md) teaches it step by step, in 13 short lessons with
@@ -53,21 +64,49 @@ Contents:
 
 ## Quick start
 
+### Install
+
+Gingerbread needs Python 3.11 or newer and has no dependencies. Install the `gb` command with
+[uv](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install "gingerbread[aocd] @ git+https://github.com/jochil/gingerbread"
+```
+
+The `[aocd]` part adds [aocd](https://github.com/wimglenn/advent-of-code-data), which `gb new` uses
+to download your puzzle input. Leave it out if you'd rather save the input files yourself.
+`pipx install` works the same way.
+
+### Set up a workspace
+
+Go to the folder for your Advent of Code solutions (an empty one is fine) and run:
+
+```sh
+gb init
+```
+
+This writes `gingerbread.toml`, which marks the folder as a workspace, and `template.gb`, the
+starting point for each new day. `gb` finds the workspace from any folder inside it. Each day lives
+in its own folder, `YEAR/dayNN/`. Files that already exist are never overwritten.
+
+Puzzle inputs are personal, and Advent of Code asks you not to share them. If the workspace is a
+git repository, add `input` and `input_*` to its `.gitignore`.
+
 ### Start a new day
 
 ```sh
-uv run gb new 2026 1
+gb new 2025 1
 ```
 
-This creates `2026/day01/` and downloads `input` and `input_example1`, `input_example2`, … with
-aocd (install the `aocd` extra and set your AoC session token). It copies `template.gb` to `day01.gb`
+This creates `2025/day01/` and downloads `input` and `input_example1`, `input_example2`, … with
+aocd (set your AoC session token first, as the aocd documentation describes). It copies `template.gb` to `day01.gb`
 with the day and year filled in, and builds `day01.py`. Files that already exist are never
 overwritten; each one is skipped with a note.
 
 The fresh `day01.gb` is a complete program that answers the number of input lines for both parts:
 
 ```gingerbread
-This is the tale of day 1, 2026.
+This is the tale of day 1, 2025.
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
@@ -79,16 +118,16 @@ Part two:
 
 ### Edit and run
 
-Open `2026/day01/day01.gb`, write your solution, and run it on the first example:
+Open `2025/day01/day01.gb`, write your solution, and run it on the first example:
 
 ```sh
-cd 2026/day01
-uv run gb run --example 1      # builds day01.py, runs it on input_example1
-uv run gb run                  # the same on your real input
+cd 2025/day01
+gb run --example 1      # builds day01.py, runs it on input_example1
+gb run                  # the same on your real input
 ```
 
-From the repo root, name the day instead: `uv run gb run 2026 1 --example 1`. The output looks
-like a hand-written solution's. For 2025 day 7, `uv run gb run 2025 7 --example 1` prints:
+From anywhere else in the workspace, name the day instead: `gb run 2025 1 --example 1`. The output looks
+like a hand-written solution's. For 2025 day 7, `gb run 2025 7 --example 1` prints:
 
 ```text
 part1: 21
@@ -97,14 +136,14 @@ part2: 40
 
 ### Run on PyPy
 
-For brute-force days, add `--pypy`: `uv run gb run 2026 1 --pypy` runs `day01.py` on PyPy 3.11
+For brute-force days, add `--pypy`: `gb run 2025 1 --pypy` runs `day01.py` on PyPy 3.11
 instead of CPython. Install PyPy once with `uv python install pypy@3.11`; see
 [The gb command](#the-gb-command).
 
 ### Rerun on every save
 
 ```sh
-uv run gb watch --example 1    # inside 2026/day01; or: uv run gb watch 2026 1 --example 1
+gb watch --example 1    # inside 2025/day01; or: gb watch 2025 1 --example 1
 ```
 
 Each time you save `day01.gb`, the screen is cleared, and the file is rebuilt and run on
@@ -113,10 +152,10 @@ watching.
 
 ### The generated dayNN.py, and dropping down to Python
 
-`day01.py` has the same shape as the repo's `template.py`: a `part1(lines)` and a `part2(lines)`
+`day01.py` has the usual shape of an Advent of Code solution: a `part1(lines)` and a `part2(lines)`
 function and a main block that prints `part1: …` and `part2: …`. On top there is a `parse(lines)`
 function for the shared setup. Each sentence of `day01.gb` appears as a comment, `# [L5] …`, above
-the Python it became. `uv run gb show` prints that Python without writing the file.
+the Python it became. `gb show` prints that Python without writing the file.
 
 Line 1 of `day01.py` holds a hash of the rest of the file. That is how `gb` notices hand edits:
 
@@ -126,8 +165,8 @@ Line 1 of `day01.py` holds a hash of the rest of the file. That is how `gb` noti
 * `gb build` refuses to overwrite an edited file with
   `day01.py was edited by hand (or not generated by Gingerbread); use --force to overwrite`.
   `gb build --force` regenerates it and throws your edits away.
-* `gb new` leaves an existing `dayNN.py` alone (for example one made from `template.py`). Run
-  `uv run gb build 2026 1 --force` if you want the Gingerbread version.
+* `gb new` leaves an existing `dayNN.py` alone (for example one you wrote by hand). Run
+  `gb build 2025 1 --force` if you want the Gingerbread version.
 
 ### When your solution crashes
 
@@ -140,7 +179,7 @@ ZeroDivisionError: integer division or modulo by zero
 ```
 
 Anything printed before the crash, such as part 1's answer, still appears above it. Add `--trace`
-(`uv run gb run --example 1 --trace`) to also see the full Python traceback, which points into
+(`gb run --example 1 --trace`) to also see the full Python traceback, which points into
 `dayNN.py`. If you edited `dayNN.py` and removed its `# [Ln]` comments, `gb run` prints the plain
 Python traceback. The exit code is always the solution's own.
 
@@ -2253,7 +2292,6 @@ A program is a **tale**: an optional header, the unwrapping of the input, shared
 (Python's `None`), so you can start with part one only.
 
 ```gingerbread
-This is the tale of day 3, 2026.
 Note: shared setup runs again for each part, so a part may change these values safely.
 The elves unwrapped the gifts as number lines called reports.
 Let opening be the first of reports.
@@ -3634,7 +3672,6 @@ Placeholder names follow the rules for [names](#names): one lowercase word, such
 placeholders become names inside the block. `Otherwise if … matches` tries the next pattern:
 
 ```gingerbread
-This is the tale of day 9, 2026.
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
@@ -5480,24 +5517,25 @@ span, such as `s plus 1`, gives the same error with "Build a new span instead".
 
 ## The gb command
 
-Run every command with `uv run` from anywhere in the repo. `YEAR DAY` may be left out inside a day
-folder like `2026/day01`.
+Run every command from anywhere inside a workspace (a folder set up with `gb init`). `YEAR DAY` may be
+left out inside a day folder like `2025/day01`.
 
 | Command | Does |
 | -- | -- |
-| `uv run gb new 2026 1` | create `2026/day01` with `input`, the examples and `day01.gb`, then build |
-| `uv run gb build 2026 1` | transpile `day01.gb` to `day01.py` (refuses if `day01.py` was edited by hand) |
-| `uv run gb build 2026 1 --force` | transpile and overwrite `day01.py` anyway |
-| `uv run gb run 2026 1` | build, then run `day01.py` on `input` |
-| `uv run gb run 2026 1 --example 2` | the same on `input_example2` |
-| `uv run gb run 2026 1 --trace` | on a crash, also show the full Python traceback |
-| `uv run gb check 2026 1` | parse and check only, print errors and warnings |
-| `uv run gb show 2026 1` | print the generated Python without writing it |
-| `uv run gb run 2026 1 --pypy` | the same on PyPy 3.11 instead of CPython |
-| `uv run gb watch 2026 1 --example 1` | rebuild and rerun on every save |
-| `uv run gb watch 2026 1 --pypy` | rebuild and rerun on every save, on PyPy 3.11 |
+| `gb init` | make the current folder a workspace: write `gingerbread.toml` and `template.gb` |
+| `gb new 2025 1` | create `2025/day01` with `input`, the examples and `day01.gb`, then build |
+| `gb build 2025 1` | transpile `day01.gb` to `day01.py` (refuses if `day01.py` was edited by hand) |
+| `gb build 2025 1 --force` | transpile and overwrite `day01.py` anyway |
+| `gb run 2025 1` | build, then run `day01.py` on `input` |
+| `gb run 2025 1 --example 2` | the same on `input_example2` |
+| `gb run 2025 1 --trace` | on a crash, also show the full Python traceback |
+| `gb check 2025 1` | parse and check only, print errors and warnings |
+| `gb show 2025 1` | print the generated Python without writing it |
+| `gb run 2025 1 --pypy` | the same on PyPy 3.11 instead of CPython |
+| `gb watch 2025 1 --example 1` | rebuild and rerun on every save |
+| `gb watch 2025 1 --pypy` | rebuild and rerun on every save, on PyPy 3.11 |
 
-`gb run` runs `day01.py` with the project's Python, in the day folder. Generated files only need
+`gb run` runs `day01.py` with the same Python that runs `gb`, in the day folder. Generated files only need
 Python 3.11 or newer.
 
 `gb run --pypy` (and `gb watch --pypy`) runs `dayNN.py` on PyPy 3.11 instead of CPython, via

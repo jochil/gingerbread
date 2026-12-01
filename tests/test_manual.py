@@ -16,7 +16,7 @@ Tables whose header row is `| Gingerbread | Python |` are checked against the ``
 the same section (since the last heading): every `code` span in the first column must appear in one of
 those blocks, and every `code` span in the second column in the Python they transpile to.
 
-Also checked: every `uv run gb ...` command shown in the manual is accepted by the real CLI, and template.gb
+Also checked: every `gb ...` command shown in the manual is accepted by the real CLI, and template.gb
 (what `gb new` copies) transpiles and runs. Every ```gingerbread block in docs/TUTORIAL.md must have its
 ```input and ```output, and README.md and the manual must link to the tutorial.
 """
@@ -213,7 +213,7 @@ def test_examples_compile_on_python_311(tmp_path):
     compile_on_python_311(files)
 
 
-GB_COMMAND = re.compile(r"`uv run (gb [^`]+)`")
+GB_COMMAND = re.compile(r"`(gb [^`]+)`")
 
 
 def test_documented_gb_commands_exist():
@@ -227,11 +227,14 @@ def test_documented_gb_commands_exist():
             if block.tag == "sh":
                 for line in block.text.splitlines():
                     line = line.split("#")[0].strip()
-                    if line.startswith("uv run gb "):
-                        commands.add(line.removeprefix("uv run "))
+                    if line.startswith("gb "):
+                        commands.add(line)
     assert len(commands) >= 8
+    NAMES = {"init", "new", *cli.COMMANDS}
     for command in sorted(commands):
         words = [w for w in shlex.split(command)[1:] if not (w.isupper() or w.startswith("["))]
+        if len(words) == 1 and words[0] in NAMES:
+            continue  # prose naming a command, like `gb new`
         try:
             parser.parse_args(words)
         except SystemExit:
@@ -239,7 +242,7 @@ def test_documented_gb_commands_exist():
 
 
 def test_template_transpiles_and_runs(tmp_path):
-    source = (REPO / "template.gb").read_text(encoding="utf-8")
+    source = (REPO / "gingerbread" / "template.gb").read_text(encoding="utf-8")
     source = re.sub(r"\bDAY\b", "1", re.sub(r"\bYEAR\b", "2026", source))
     stdout = run_python(transpile(source), "a\nb\nc\n", tmp_path)
     assert stdout == "part1: 3\npart2: 3\n"

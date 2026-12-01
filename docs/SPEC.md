@@ -495,71 +495,73 @@ Only the checker and emitter know about collection kinds. The lexer and parser s
 
 ## Repo integration & CLI
 
-Gingerbread lives inside `jochil/AoC` as a package next to the existing `main.py` and `template.py`, installed into the project's uv environment so `uv run gb …` works from any folder in the repo. The day layout stays as it is (`YEAR/dayNN/`), with `aocd`-downloaded `input` and `input_exampleN` files.
+Gingerbread is its own package (`jochil/gingerbread`, MIT), installed as a tool: `uv tool install "gingerbread[aocd] @ git+https://github.com/jochil/gingerbread"`. The `aocd` extra is only needed by `gb new`. Solutions live in a **workspace**: any folder marked by a `gingerbread.toml` file, made by `gb init`. Days use the layout `YEAR/dayNN/`, with `aocd`-downloaded `input` and `input_exampleN` files.
 
 ### Layout
 
 ```
-AoC/
-  gingerbread/            # the transpiler (new)
+gingerbread/                # this repo
+  gingerbread/              # the transpiler
     __init__.py
-    __main__.py           # python -m gingerbread also works
+    __main__.py             # python -m gingerbread also works
     cli.py
     lexer.py
     parser.py
-    ast.py                # dataclasses for every node
-    checker.py            # names, kinds, recipe table, errors
-    emit.py               # Python code generator
-    helpers.py            # helper registry: source + dependencies
+    ast.py                  # dataclasses for every node
+    checker.py              # names, kinds, recipe table, errors
+    emit.py                 # Python code generator
+    helpers.py              # helper registry: source + dependencies
     errors.py
+    template.gb             # the default template, shipped in the wheel
   tests/
-    cases/                # NAME.gb + NAME.expected.py golden pairs
-    ports/                # .gb ports of existing days + expected answers
-  template.gb             # new
-  template.py             # unchanged
-  main.py                 # extended
-  pyproject.toml          # extended (below)
-  2026/day01/
-    day01.gb              # you write this
-    day01.py              # generated
+    cases/                  # NAME.gb + NAME.expected.py golden pairs
+    ports/                  # .gb ports of past days + expected answers
+  editors/vscode-gingerbread/
+  pyproject.toml
+
+advent-of-code/             # a user's workspace
+  gingerbread.toml          # written by gb init; marks the workspace
+  template.gb               # written by gb init; optional, overrides the default
+  2025/day01/
+    day01.gb                # you write this
+    day01.py                # generated
     input, input_example1
 ```
 
-### pyproject.toml additions (M1)
+### pyproject.toml
 
 ```toml
+[project]
+name = "gingerbread"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+aocd = ["advent-of-code-data>=2.1.0"]
+
 [project.scripts]
 gb = "gingerbread.cli:main"
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["gingerbread"]
-
-[dependency-groups]
-dev = ["pytest"]
 ```
 
-The `packages` line is needed because the project is called `aoc` but the package is `gingerbread`. The transpiler itself uses only the standard library.
+The transpiler itself uses only the standard library.
 
 ### CLI
 
-`YEAR DAY` may be left out when the current folder is a day folder (`2026/day01`). Paths are resolved from the repo root, found by walking up to the `pyproject.toml` that sits next to `gingerbread/`.
+Every command except `gb init` works inside a workspace, found by walking up from the current folder to the nearest `gingerbread.toml`. Outside one, `gb` stops with "not inside a Gingerbread workspace (no gingerbread.toml found). Run gb init in your Advent of Code folder first". `YEAR DAY` may be left out when the current folder is a day folder (`2025/day01`).
 
 | Command | Does |
 | -- | -- |
+| `gb init [FOLDER]` | make FOLDER (default: the current folder) a workspace: write `gingerbread.toml` and a copy of the default `template.gb`; never overwrites |
 | `gb build [YEAR DAY] [--force]` | transpile `dayNN.gb` → `dayNN.py`. From M2: refuses if `dayNN.py` was edited by hand (hash mismatch) or has no Gingerbread header, unless `--force` |
 | `gb run [YEAR DAY] [--example N] [--pypy] [--trace]` | build (skipped with a warning if `dayNN.py` was edited by hand), then run `dayNN.py` with `input` or `input_exampleN` |
 | `gb check [YEAR DAY]` | parse and check only; prints errors |
 | `gb show [YEAR DAY]` | print the generated Python without writing it |
 | `gb watch [YEAR DAY] [--example N] [--pypy]` | rebuild and rerun on every save of the `.gb` file (M2) |
-| `gb new YEAR DAY` | like `main.py` (folder, input, examples via aocd) but copies `template.gb` and builds (M2) |
+| `gb new YEAR DAY` | create the day folder, download input and examples via aocd, copy `template.gb` (the workspace's, else the default) and build (M2) |
 
-* Running: `gb run` executes `python dayNN.py <inputfile>` with the project interpreter, cwd = the day folder.
-* `--pypy` runs `uv run --no-project --python pypy@3.11 dayNN.py <inputfile>`. `--no-project` is required because the project pins `requires-python >=3.13`; generated files need only the standard library.
-* `main.py` gets one more prompt, `Language [py/gb]:`. For `gb` it copies `template.gb` to `dayNN.gb` and runs a first build.
+* Running: `gb run` executes `python dayNN.py <inputfile>` with the interpreter that runs `gb`, cwd = the day folder.
+* `--pypy` runs `uv run --no-project --python pypy@3.11 dayNN.py <inputfile>`. `--no-project` keeps uv from picking up a project around the workspace; generated files need only the standard library.
+* Without aocd installed, `gb new` still creates the folder and `dayNN.gb`, and prints the install command for the `aocd` extra.
 
 ### [template.gb](<http://template.gb>)
 
@@ -924,5 +926,6 @@ Things to notice: the helpers sit above the main block; every search variable is
 | Idiomatic comparisons | `x is nothing` → `x is None`, `x is not nothing` → `x is not None`. `not` applied directly to one `==`/`!=` emits the flipped operator (`not a is 3` → `a != 3`, `Until n is 0:` → `while n != 0:`). Compound conditions keep `not (…)`. |
 | Recipe name rules | No word of a recipe name may be an article, kind word, direction, corner or reserved word, except `count` and `holds`. Those two cannot collide, and keep the spec's own `count paths from` working. Name plus preposition may not clash with a value-form head (`height of`, `sum of`, `smallest`, …). Each error suggests a valid header. |
 | Own repository (2026-12-01) | Gingerbread moved out of `jochil/AoC` into the private repo `jochil/gingerbread`, with its history. AoC is back to its state before Gingerbread. The `main.py` language prompt is gone; `gb new` is the way to start a Gingerbread day. Other sections that describe Gingerbread living inside AoC are historical. |
+| Workspace marker (2026-12-01) | `gb` finds its root by the nearest `gingerbread.toml`, written by `gb init`, instead of a `pyproject.toml` next to `gingerbread/`. That lets anyone use the installed tool in their own folder. The default `template.gb` ships inside the package; a workspace's own `template.gb` overrides it. Licensed MIT. |
 
 **Later:** syntax highlighting and an LSP for `.gb`; a REPL (`gb play`); a native backend (bytecode VM or Cranelift) reusing `ast.py` and `checker.py`, if PyPy ever gets too slow.

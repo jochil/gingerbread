@@ -35,18 +35,28 @@ A Gingerbread program is called a **tale**. You write it in a file like `day01.g
 sentences. The `gb` command turns it into a Python file, `day01.py`, and runs it on your puzzle
 input.
 
-Start a new day from the repo root:
+First install `gb` and set up a folder for your solutions, as the manual's
+[quick start](MANUAL.md#quick-start) shows:
 
 ```sh
-uv run gb new 2026 1
-cd 2026/day01
+uv tool install "gingerbread[aocd] @ git+https://github.com/jochil/gingerbread"
+mkdir advent && cd advent
+gb init
 ```
 
-This makes the folder `2026/day01`, downloads your puzzle input and the examples, and writes a
-starting `day01.gb`. Open it, and change it to this:
+Then start a day. We'll use last year's first puzzle, which you'll solve in
+[lesson 9](#lesson-9-strings-and-patterns):
+
+```sh
+gb new 2025 1
+cd 2025/day01
+```
+
+This makes the folder `2025/day01`, downloads your puzzle input and the examples, and writes a
+starting `day01.gb`. Before solving anything, open it and change it to this warm-up:
 
 ```gingerbread
-This is the tale of day 1, 2026.
+This is the tale of day 1, 2025.
 The elves unwrapped the gifts as lines called rows.
 
 Part one:
@@ -57,8 +67,7 @@ Part two:
     Santa receives a star for the size of rows.
 ```
 
-Now run it on the first example with `uv run gb run --example 1`. If `input_example1` holds these
-three lines
+For this warm-up, replace the contents of `input_example1` with these three lines
 
 ```input
 snow
@@ -66,7 +75,7 @@ tinsel
 cocoa
 ```
 
-the program prints
+and run `gb run --example 1`. The program prints
 
 ```output
 Hello from the North Pole!
@@ -76,7 +85,7 @@ part2: 3
 
 Line by line:
 
-* `This is the tale of day 1, 2026.` is the **header**. It is optional, but it helps you see which
+* `This is the tale of day 1, 2025.` is the **header**. It is optional, but it helps you see which
   puzzle a file solves.
 * `The elves unwrapped the gifts as lines called rows.` reads the input. `rows` is now the list of
   input lines. You'll meet other ways to read the input in [lesson 7](#lesson-7-reading-input).
@@ -100,14 +109,14 @@ def part1(lines):
     return len(rows)
 ```
 
-You can print that Python without writing the file with `uv run gb show`. While you work, let `gb`
+You can print that Python without writing the file with `gb show`. While you work, let `gb`
 rerun your tale every time you save it:
 
 ```sh
-uv run gb watch --example 1
+gb watch --example 1
 ```
 
-Press Ctrl-C to stop watching. When the example gives the right answer, run `uv run gb run` for your
+Press Ctrl-C to stop watching. When the example gives the right answer, run `gb run` for your
 real input.
 
 **A common mistake.** Forget the full stop, and `gb` tells you which line needs it:
@@ -586,7 +595,6 @@ Everything between the unwrap line and `Part one:` is **shared setup**. Both par
 it makes. That's the place for work both parts need, such as reading the input into a handy shape.
 
 ```gingerbread
-This is the tale of day 5, 2026.
 The elves unwrapped the gifts as numbers called values.
 Note: find the biggest number once, for both parts.
 Let biggest be the first of values.
@@ -620,7 +628,7 @@ part2: 3
 
 ```python
 def parse(lines):
-    # [L2] The elves unwrapped the gifts as numbers called values.
+    # [L1] The elves unwrapped the gifts as numbers called values.
     values = [int(x) for x in re.findall(r"-?\d+", "".join(lines))]
 ```
 
@@ -1215,6 +1223,65 @@ day01.gb line 7: I don't know high yet; create it first, e.g. 'Let high be …'
 
 Placeholders follow the rules for names, so `{count}` or `{first}` is an error too. Use `{amount}`
 or `{start}`.
+
+**Last year's day 1.** Now you can solve the puzzle from [lesson 1](#lesson-1-your-first-tale)
+(2025 day 1). A safe's dial shows 0 to 99 and starts at 50. Each line turns it left (`L`) or right
+(`R`) by some clicks, and the dial wraps around. Part one counts the rotations that end at 0. Part two
+counts every single click that lands on 0, also in the middle of a rotation. `the number in TEXT`
+picks the number out of a line like `L68`:
+
+```gingerbread
+This is the tale of day 1, 2025.
+Note: the safe's dial starts at 50; each rotation is "L" or "R" and a number of clicks.
+The elves unwrapped the gifts as lines called rotations.
+
+Part one:
+    Let dial be 50.
+    0 is called zeros.
+    For each rotation in rotations:
+        Let clicks be the number in rotation.
+        If rotation starts with "L":
+            dial is now (dial minus clicks) modulo 100.
+        Otherwise:
+            dial is now (dial plus clicks) modulo 100.
+        If dial is 0:
+            Increase zeros.
+    Santa receives a star for zeros.
+
+Part two:
+    Note: count every click that lands on 0, not just the end of a rotation.
+    Let dial be 50.
+    0 is called zeros.
+    For each rotation in rotations:
+        Let click be -1 if rotation starts with "L", otherwise 1.
+        Repeat the number in rotation times:
+            dial is now (dial plus click) modulo 100.
+            If dial is 0:
+                Increase zeros.
+    Santa receives a star for zeros.
+```
+
+On the puzzle's example input
+
+```input
+L68
+L30
+R48
+L5
+R60
+L55
+L1
+L99
+R14
+L82
+```
+
+it prints
+
+```output
+part1: 3
+part2: 6
+```
 
 **Try it.** Each line of a password file says how often a letter must appear in the password, like
 `1-3 a: abcde`: `a` must appear 1 to 3 times. Part one counts the passwords that follow their rule.
@@ -1923,7 +1990,7 @@ part1: 4361
 part2: 467835
 ```
 
-Both answers match the puzzle. Run it on your real input with `uv run gb run 2023 3`, and you have
+Both answers match the puzzle. Run it on your real input with `gb run 2023 3`, and you have
 two stars.
 
 What you used: a floorplan and its neighbors (lesson 11), loops and conditions (lessons 3 and 4),
@@ -1964,9 +2031,9 @@ day07.gb line 12: Santa receives a star for n divided by nobody.
 ZeroDivisionError: integer division or modulo by zero
 ```
 
-Add `--trace` (`uv run gb run --example 1 --trace`) to see the full Python traceback too.
+Add `--trace` (`gb run --example 1 --trace`) to see the full Python traceback too.
 
-**Dropping down to Python.** `uv run gb show` prints the Python for your tale, and `dayNN.py` is
+**Dropping down to Python.** `gb show` prints the Python for your tale, and `dayNN.py` is
 always there to read. If a puzzle needs something Gingerbread can't say, edit `dayNN.py` by hand:
 `gb run` notices the edit and runs your version. See [the generated
 dayNN.py](MANUAL.md#the-generated-daynnpy-and-dropping-down-to-python) for the details.
