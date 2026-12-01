@@ -333,7 +333,7 @@ def _watch_once(day: Day, args) -> int:
 def new_day(year: int, day: int, root: Path | None = None, get_puzzle=None) -> int:
     """Create YEAR/dayNN with input, examples and dayNN.gb from template.gb, then build.
 
-    Shared by `gb new` and `main.py` (language gb). Never overwrites a file: each
+    Used by `gb new`. Never overwrites a file: each
     one that exists is skipped with a note. Returns the exit code.
     """
     root = root or find_root(Path.cwd().resolve())
@@ -353,7 +353,7 @@ def _skip(day: Day, path: Path) -> None:
 
 
 def _download(day: Day, get_puzzle) -> bool:
-    """Write `input` and `input_exampleN` via aocd, like main.py. False if aocd failed."""
+    """Write `input` and `input_exampleN` via aocd. False if aocd failed."""
     try:
         if get_puzzle is None:
             import aocd

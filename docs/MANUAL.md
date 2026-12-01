@@ -60,12 +60,9 @@ uv run gb new 2026 1
 ```
 
 This creates `2026/day01/` and downloads `input` and `input_example1`, `input_example2`, … with
-aocd. That needs your AoC session token, just like `main.py`. It copies `template.gb` to `day01.gb`
+aocd (install the `aocd` extra and set your AoC session token). It copies `template.gb` to `day01.gb`
 with the day and year filled in, and builds `day01.py`. Files that already exist are never
 overwritten; each one is skipped with a note.
-
-You can also run `uv run python main.py` and answer `gb` at the `Language [py/gb]:` prompt. The
-default, `py`, works as before and copies `template.py`.
 
 The fresh `day01.gb` is a complete program that answers the number of input lines for both parts:
 

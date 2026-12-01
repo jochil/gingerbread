@@ -1,9 +1,8 @@
-"""Tests for the M2 tooling: hash enforcement in `gb build`, `gb new`, `gb watch`, main.py.
+"""Tests for the M2 tooling: hash enforcement in `gb build`, `gb new`, `gb watch`.
 
 aocd is always mocked; nothing is downloaded and nothing is created in the real repo.
 """
 
-import importlib.util
 import os
 import shutil
 import types
@@ -47,7 +46,7 @@ def fresh_repo(tmp_path, repo_root, monkeypatch):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "aoc"\n')
     (tmp_path / "gingerbread").mkdir()
     shutil.copy(repo_root / "template.gb", tmp_path / "template.gb")
-    shutil.copy(repo_root / "template.py", tmp_path / "template.py")
+    (tmp_path / "template.py").write_text("def part1(lines):\n    pass\n")  # a hand-written Python template
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -367,64 +366,3 @@ def test_watch_hand_edited_runs_as_is(repo, fake_transpile, capfd):
     assert "mine: 21" in captured.out
     assert "edited by hand; running it as is" in captured.err
     assert fake_transpile == []
-
-
-# --- main.py ------------------------------------------------------------------------
-
-
-def load_main_py(repo_root):
-    spec = importlib.util.spec_from_file_location("aoc_main", repo_root / "main.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def feed(monkeypatch, *answers):
-    prompts = []
-    answers = list(answers)
-
-    def fake_input(prompt=""):
-        prompts.append(prompt)
-        return answers.pop(0)
-
-    monkeypatch.setattr("builtins.input", fake_input)
-    return prompts
-
-
-@pytest.mark.parametrize("language", ["", "py", " PY "])
-def test_main_py_language_py_unchanged(fresh_repo, repo_root, fake_aocd, monkeypatch, capsys, language):
-    prompts = feed(monkeypatch, "2026", "1", language)
-    assert load_main_py(repo_root).main() is None
-    assert prompts == ["Enter year: ", "Enter day: ", "Language [py/gb]: "]
-    folder = day01(fresh_repo)
-    assert sorted(p.name for p in folder.iterdir()) == ["day01.py", "input", "input_example1", "input_example2"]
-    assert (folder / "input").read_text() == "real input\n"
-    assert (folder / "input_example1").read_text() == "example one\n"
-    assert (folder / "input_example2").read_text() == "example two\n"
-    assert (folder / "day01.py").read_bytes() == (fresh_repo / "template.py").read_bytes()
-    assert fake_aocd == [(1, 2026)]
-    assert capsys.readouterr().out == (
-        "Created directory: ./2026/day01\n"
-        "Saved input data to: ./2026/day01/input\n"
-        "Saved example 0 data to: ./2026/day01/input_example1\n"
-        "Saved example 1 data to: ./2026/day01/input_example2\n"
-        "Copied template.py to: ./2026/day01/day01.py\n"
-    )
-
-
-def test_main_py_language_gb(fresh_repo, repo_root, fake_aocd, fake_build, monkeypatch, capsys):
-    feed(monkeypatch, "2026", "1", "gb")
-    assert load_main_py(repo_root).main() == 0
-    folder = day01(fresh_repo)
-    assert sorted(p.name for p in folder.iterdir()) == ["day01.gb", "day01.py", "input", "input_example1", "input_example2"]
-    assert (folder / "day01.gb").read_text(encoding="utf-8") == TEMPLATE_2026_1
-    assert not cli.is_hand_edited(folder / "day01.py")
-    assert "Built 2026/day01/day01.py" in capsys.readouterr().out
-
-
-def test_main_py_unknown_language(fresh_repo, repo_root, fake_aocd, monkeypatch, capsys):
-    feed(monkeypatch, "2026", "1", "rust")
-    assert load_main_py(repo_root).main() == 1
-    assert "Unknown language: rust" in capsys.readouterr().out
-    assert not (fresh_repo / "2026").exists()
-    assert fake_aocd == []

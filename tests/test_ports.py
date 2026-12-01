@@ -1,9 +1,9 @@
 """Answer tests: Gingerbread ports of existing days give the stored example answers.
 
 For each `"YEAR-DD" = [part1, part2]` in tests/ports/answers.toml, tests/ports/YEAR-DD.gb is transpiled
-and run on tests/ports/YEAR-DD.input (a copy of the repo's YEAR/dayDD/input_example1), and its
+and run on tests/ports/YEAR-DD.input (the official example input of that day), and its
 `part1:` / `part2:` lines must show the stored answers. The answers were computed once by running the
-hand-written YEAR/dayDD/dayDD.py, which hard-codes its input path and so cannot be run by a harness.
+hand-written Python solution of that day in the author's AoC repo.
 
 Also here: the M1 definition of done, `gb run 2025 7 --example 1` in a repo layout, through `cli.main`.
 """
@@ -17,7 +17,6 @@ from gingerbread import cli
 from test_golden import compile_on_python_311, run_python, transpile_file
 
 PORTS = pathlib.Path(__file__).resolve().parent / "ports"
-REPO = PORTS.parent.parent
 ANSWERS = tomllib.loads((PORTS / "answers.toml").read_text(encoding="utf-8"))
 
 
@@ -27,13 +26,6 @@ def test_every_port_has_answers_and_input():
     assert {"2025-01", "2025-02", "2025-07"} <= ports
     for name in ports:
         assert (PORTS / f"{name}.input").is_file(), f"{name}.gb has no {name}.input"
-
-
-@pytest.mark.parametrize("name", sorted(ANSWERS))
-def test_port_input_is_the_repo_example(name):
-    year, day = name.split("-")
-    repo_example = REPO / year / f"day{day}" / "input_example1"
-    assert (PORTS / f"{name}.input").read_bytes() == repo_example.read_bytes()
 
 
 @pytest.mark.parametrize("name", sorted(ANSWERS))
@@ -65,7 +57,7 @@ def test_gb_run_2025_7_example_1_in_a_repo_layout(tmp_path, monkeypatch, capfd):
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text((PORTS / "2025-07.gb").read_text(encoding="utf-8"), encoding="utf-8")
-    (day / "input_example1").write_bytes((REPO / "2025" / "day07" / "input_example1").read_bytes())
+    (day / "input_example1").write_bytes((PORTS / "2025-07.input").read_bytes())
     monkeypatch.chdir(tmp_path)
 
     code = cli.main(["run", "2025", "7", "--example", "1"])
@@ -85,7 +77,7 @@ def test_gb_run_inside_the_day_folder(tmp_path, monkeypatch, capfd):
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text((PORTS / "2025-07.gb").read_text(encoding="utf-8"), encoding="utf-8")
-    (day / "input_example1").write_bytes((REPO / "2025" / "day07" / "input_example1").read_bytes())
+    (day / "input_example1").write_bytes((PORTS / "2025-07.input").read_bytes())
     monkeypatch.chdir(day)
 
     code = cli.main(["run", "--example", "1"])

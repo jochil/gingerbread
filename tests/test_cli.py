@@ -105,7 +105,7 @@ def repo(tmp_path, repo_root, monkeypatch):
     day = tmp_path / "2025" / "day07"
     day.mkdir(parents=True)
     (day / "day07.gb").write_text("This is the tale of day 7, 2025.\n", encoding="utf-8")
-    shutil.copy(repo_root / "2025" / "day07" / "input_example1", day / "input_example1")
+    shutil.copy(repo_root / "tests" / "cases" / "example1_2025_day07.input", day / "input_example1")
     monkeypatch.chdir(tmp_path)
     return tmp_path
 

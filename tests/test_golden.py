@@ -100,11 +100,6 @@ def test_example1_prints_the_known_answers(tmp_path):
     assert run_python(python, input_text, tmp_path) == "part1: 21\npart2: 40\n"
 
 
-def test_example1_input_is_the_repo_example():
-    repo_example = TESTS.parent / "2025" / "day07" / "input_example1"
-    assert (CASES / "example1_2025_day07.input").read_bytes() == repo_example.read_bytes()
-
-
 def test_transpile_is_deterministic():
     for name in CASE_NAMES:
         assert transpile_file(CASES / f"{name}.gb") == transpile_file(CASES / f"{name}.gb")
