@@ -357,3 +357,12 @@ def test_build_refuses_to_overwrite_handwritten_python(tmp_path, monkeypatch, ca
     assert (day / "day07.py").read_text() == "print('my own solution')\n"
     assert cli.main(["build", "2025", "7", "--force"]) == 0
     assert (day / "day07.py").read_text() == "# generated\n"
+
+
+def test_version(capsys):
+    from gingerbread import __version__
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--version"])
+    assert stop.value.code == 0
+    assert capsys.readouterr().out == f"gb {__version__}\n"

@@ -1,6 +1,6 @@
 [project]
 name = "gingerbread"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A prose-like Advent of Code language that transpiles to readable Python"
 readme = "README.md"
 license = "MIT"
@@ -24,6 +24,9 @@ gb = "gingerbread.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "gingerbread/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["gingerbread"]
